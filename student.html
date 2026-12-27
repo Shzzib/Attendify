@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <title>Attendify - Student</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav class="nav"><div class="brand">Attendify - Student</div><div class="nav-links"><button class="link" onclick="logout()">Logout</button></div></nav>
+<nav class="nav"><div class="brand">Attendify - Student</div><div class="nav-links"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false">Dark mode</button><button class="link" onclick="logout()">Logout</button></div></nav>
 <div class="container">
   <div class="card profile" id="profileBox"></div>
 
-  <div class="card" id="firstLoginFaceCard" style="display:none">
+  <div class="card card--highlight" id="firstLoginFaceCard" style="display:none">
     <h2>One-time face verification</h2>
     <p class="notice">Complete this once when you log in for the first time. You will use the same face check when marking attendance.</p>
     <video id="enrollVideo" playsinline muted></video>
@@ -27,16 +31,16 @@
   <div id="studentMain">
   <div class="card"><h2>Your hour slots</h2>
     <p id="syncStatus" class="notice" aria-live="polite"></p>
-    <table><thead><tr><th>Class</th><th>Hour</th></tr></thead><tbody id="slotsTbody"></tbody></table>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Class</th><th>Hour</th></tr></thead><tbody id="slotsTbody"></tbody></table></div>
   </div>
 
   <div class="card">
-    <div class="steps">
+    <div class="steps stepper">
       <span id="step1" class="step active">1. Scan QR</span>
       <span id="step2" class="step">2. Verify face</span>
     </div>
 
-    <div id="panelScan">
+    <div id="panelScan" class="panel">
       <h2>Scan QR</h2>
       <p class="notice">Use the rear camera. QR changes every 10 seconds. You will enter the 4-digit session code after a successful scan.</p>
       <div id="reader"></div>
@@ -47,7 +51,7 @@
       </div>
     </div>
 
-    <div id="panelVerify" class="hidden">
+    <div id="panelVerify" class="panel hidden">
       <h2>Face verification</h2>
       <p class="notice">Look at the camera and take your photo to confirm identity.</p>
       <video id="verifyVideo" playsinline muted></video>
@@ -58,7 +62,7 @@
   </div>
 
   <div class="card"><h2>Your attendance</h2>
-    <table><thead><tr><th>Date</th><th>Class</th><th>Hour</th><th>Status</th><th>Time</th></tr></thead><tbody id="attnTbody"></tbody></table>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Class</th><th>Hour</th><th>Status</th><th>Time</th></tr></thead><tbody id="attnTbody"></tbody></table></div>
   </div>
   </div>
 </div>
@@ -70,6 +74,7 @@
 <script src="face-helper.js"></script>
 <script>
 requireRole('student');
+wireThemeToggle();
 let user = getUserById(currentUser().id) || currentUser();
 
 function refreshProfileBox() {
@@ -324,10 +329,16 @@ function updateSyncStatus() {
   const ok = getSyncStatus();
   const el = document.getElementById('syncStatus');
   if (!el) return;
-  if (ok === true) el.textContent = 'Sync: connected.';
-  else if (ok === false) {
-    el.textContent = 'Sync: offline — teacher sessions will not reach this device until sync is configured.';
-  } else el.textContent = '';
+  el.className = 'sync-pill';
+  if (ok === true) {
+    el.classList.add('sync-pill--ok');
+    el.textContent = 'Sync connected';
+  } else if (ok === false) {
+    el.classList.add('sync-pill--warn');
+    el.textContent = 'Sync offline — configure sync-config.js for phone demos';
+  } else {
+    el.textContent = '';
+  }
 }
 
 window.addEventListener('storage', (e) => {

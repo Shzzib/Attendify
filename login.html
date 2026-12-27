@@ -1,25 +1,41 @@
 
-<!doctype html><html><head><meta charset="utf-8"><title>Sign In - Attendify</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"></head><body>
-<nav class="nav"><div class="brand">Attendify</div><div class="nav-links"><a href="index.html">Home</a></div></nav>
-<div class="container">
-  <div class="card" style="max-width:520px;margin:40px auto;">
-    <h2>Sign In</h2>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sign In - Attendify</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="nav"><div class="brand">Attendify</div><div class="nav-links"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false">Dark mode</button><a href="index.html">Home</a></div></nav>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h2>Sign in</h2>
     <p class="notice">Use the username and password from your admin. Students complete one-time face verification on first login.</p>
-    <form id="loginForm">
-      <label>Username</label>
-      <input id="email" required placeholder="e.g. student01 or admin">
-      <label>Password</label>
-      <input id="password" type="password" required placeholder="password">
-      <div style="margin-top:12px;">
-        <button type="submit">Sign In</button>
+    <form id="loginForm" class="stack">
+      <div>
+        <label for="email">Username</label>
+        <input id="email" required placeholder="e.g. student01 or admin" autocomplete="username">
       </div>
+      <div>
+        <label for="password">Password</label>
+        <input id="password" type="password" required placeholder="Password" autocomplete="current-password">
+      </div>
+      <button type="submit">Sign In</button>
     </form>
-    <p id="msg" class="notice" style="color:var(--danger)"></p>
+    <p id="msg" class="notice" role="alert" style="color:var(--danger);margin-top:var(--space-3)"></p>
   </div>
 </div>
 <script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script>
+wireThemeToggle();
 document.getElementById('loginForm').addEventListener('submit',(e)=>{e.preventDefault(); const id=document.getElementById('email').value.trim(); const pass=document.getElementById('password').value; const user = login(id, pass); if(!user){ document.getElementById('msg').textContent='Invalid credentials'; return; } if(user.role==='admin') location.href='admin.html'; else if(user.role==='teacher') location.href='teacher.html'; else location.href='student.html'; });
 </script>
-</body></html>
+</body>
+</html>

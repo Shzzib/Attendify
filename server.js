@@ -26,6 +26,7 @@ function emptyLive() {
     classes: [],
     slots: [],
     slotEnrollments: [],
+    classEnrollments: [],
     sessions: [],
     attendance: [],
     updatedAt: 0,
@@ -40,6 +41,7 @@ function readLive() {
       classes: Array.isArray(o.classes) ? o.classes : [],
       slots: Array.isArray(o.slots) ? o.slots : [],
       slotEnrollments: Array.isArray(o.slotEnrollments) ? o.slotEnrollments : [],
+      classEnrollments: Array.isArray(o.classEnrollments) ? o.classEnrollments : [],
       sessions: Array.isArray(o.sessions) ? o.sessions : [],
       attendance: Array.isArray(o.attendance) ? o.attendance : [],
       updatedAt: o.updatedAt || 0,
@@ -64,6 +66,10 @@ function enrollKey(e) {
   return `${e.slotId}|${e.studentId}`;
 }
 
+function classEnrollKey(e) {
+  return `${e.classId}|${e.studentId}`;
+}
+
 function mergeLive(prev, incoming) {
   const classMap = new Map((prev.classes || []).map((c) => [c.id, c]));
   for (const c of incoming.classes || []) {
@@ -80,6 +86,13 @@ function mergeLive(prev, incoming) {
     if (e && e.slotId && e.studentId) enrollMap.set(enrollKey(e), e);
   }
 
+  const classEnrollMap = new Map(
+    (prev.classEnrollments || []).map((e) => [classEnrollKey(e), e])
+  );
+  for (const e of incoming.classEnrollments || []) {
+    if (e && e.classId && e.studentId) classEnrollMap.set(classEnrollKey(e), e);
+  }
+
   const sessionMap = new Map(prev.sessions.map((s) => [s.id, s]));
   for (const s of incoming.sessions || []) {
     if (s && s.id) sessionMap.set(s.id, s);
@@ -94,6 +107,7 @@ function mergeLive(prev, incoming) {
     classes: [...classMap.values()],
     slots: [...slotMap.values()],
     slotEnrollments: [...enrollMap.values()],
+    classEnrollments: [...classEnrollMap.values()],
     sessions: [...sessionMap.values()],
     attendance: [...attMap.values()],
   };

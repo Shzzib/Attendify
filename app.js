@@ -15,6 +15,19 @@ function todayISO() {
 
 const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** Mon–Fri weekly grid: 8 standard period times (assignments snap to these starts). */
+const SCHOOL_PERIODS = [
+  { index: 1, start: "09:00", end: "09:45" },
+  { index: 2, start: "09:50", end: "10:35" },
+  { index: 3, start: "10:40", end: "11:25" },
+  { index: 4, start: "11:30", end: "12:15" },
+  { index: 5, start: "12:20", end: "13:05" },
+  { index: 6, start: "13:10", end: "13:55" },
+  { index: 7, start: "14:00", end: "14:45" },
+  { index: 8, start: "14:50", end: "15:35" },
+];
+const TIMETABLE_DAYS = [0, 1, 2, 3, 4];
+
 function todaySlotDay() {
   const js = new Date().getDay();
   return js === 0 ? 6 : js - 1;
@@ -45,7 +58,51 @@ function normalizeSlot(slot) {
     dayOfWeek: slot.dayOfWeek ?? null,
     startTime: slot.startTime ?? null,
     endTime: slot.endTime ?? null,
+    subject: slot.subject ?? null,
   };
+}
+
+function classEnrollKey(e) {
+  return `${e.classId}|${e.studentId}`;
+}
+
+function getPeriodByIndex(periodIndex) {
+  const idx = Number(periodIndex);
+  return SCHOOL_PERIODS.find((p) => p.index === idx) || SCHOOL_PERIODS[idx] || null;
+}
+
+function findSlotForTimetableCell(classId, dayOfWeek, periodIndex) {
+  const period = getPeriodByIndex(periodIndex);
+  if (!period) return null;
+  const ps = parseTimeToMinutes(period.start);
+  const pe = parseTimeToMinutes(period.end);
+  return (
+    getSlotsByClass(classId).find((slot) => {
+      const s = normalizeSlot(slot);
+      if (s.dayOfWeek !== dayOfWeek) return false;
+      if (s.startTime === period.start) return true;
+      const sm = parseTimeToMinutes(s.startTime);
+      return sm != null && ps != null && pe != null && sm >= ps && sm < pe;
+    }) || null
+  );
+}
+
+function backfillClassEnrollments(db) {
+  if (!db.classEnrollments) db.classEnrollments = [];
+  const map = new Map(db.classEnrollments.map((e) => [classEnrollKey(e), e]));
+  const slotIdsByClass = new Map();
+  (db.slots || []).forEach((slot) => {
+    if (!slotIdsByClass.has(slot.classId)) slotIdsByClass.set(slot.classId, []);
+    slotIdsByClass.get(slot.classId).push(slot.id);
+  });
+  (db.slotEnrollments || []).forEach((e) => {
+    const slot = (db.slots || []).find((s) => s.id === e.slotId);
+    if (!slot) return;
+    const key = classEnrollKey({ classId: slot.classId, studentId: e.studentId });
+    if (!map.has(key)) map.set(key, { classId: slot.classId, studentId: e.studentId });
+  });
+  db.classEnrollments = [...map.values()];
+  return db;
 }
 
 function isSlotScheduledToday(slot) {
@@ -53,12 +110,72 @@ function isSlotScheduledToday(slot) {
   return todaySlotDay() === slot.dayOfWeek;
 }
 
-function isWithinSlotTimeWindow(slot, now = Date.now()) {
+function dateISOToSlotDay(dateISO) {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const js = new Date(y, m - 1, d).getDay();
+  return js === 0 ? 6 : js - 1;
+}
+
+function slotOccursOnDate(slot, dateISO) {
   const s = normalizeSlot(slot);
-  if (s.dayOfWeek != null && todaySlotDay() !== s.dayOfWeek) {
+  if (s.dayOfWeek == null) return true;
+  return dateISOToSlotDay(dateISO) === s.dayOfWeek;
+}
+
+function addDaysToISO(dateISO, days) {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function getMondayOfWeekContaining(dateISO) {
+  const slotDay = dateISOToSlotDay(dateISO);
+  return addDaysToISO(dateISO, -slotDay);
+}
+
+function getWeekDates(weekOffset = 0) {
+  const monday = getMondayOfWeekContaining(todayISO());
+  const start = addDaysToISO(monday, weekOffset * 7);
+  const dates = [];
+  for (let i = 0; i < 7; i++) dates.push(addDaysToISO(start, i));
+  return dates;
+}
+
+function formatDateShort(dateISO) {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function sortSlotsByTime(slots) {
+  return [...slots].sort((a, b) => {
+    const sa = normalizeSlot(a);
+    const sb = normalizeSlot(b);
+    const ta = parseTimeToMinutes(sa.startTime) ?? 9999;
+    const tb = parseTimeToMinutes(sb.startTime) ?? 9999;
+    if (ta !== tb) return ta - tb;
+    const ca = getClassById(a.classId);
+    const cb = getClassById(b.classId);
+    return (ca?.name || "").localeCompare(cb?.name || "");
+  });
+}
+
+function isWithinSlotTimeWindowForDate(slot, dateISO, now = Date.now()) {
+  const s = normalizeSlot(slot);
+  if (dateISO !== todayISO()) {
     return {
       ok: false,
-      message: `This slot is scheduled for ${DAY_SHORT[s.dayOfWeek]}, not today.`,
+      message: "Sessions can only be started on the scheduled day (today).",
+    };
+  }
+  if (!slotOccursOnDate(s, dateISO)) {
+    return {
+      ok: false,
+      message: `This slot is not scheduled for ${formatDateShort(dateISO)}.`,
     };
   }
   if (!s.startTime || !s.endTime) return { ok: true };
@@ -67,13 +184,62 @@ function isWithinSlotTimeWindow(slot, now = Date.now()) {
   const start = parseTimeToMinutes(s.startTime);
   const end = parseTimeToMinutes(s.endTime);
   if (start == null || end == null) return { ok: true };
-  if (mins < start || mins > end) {
+  if (mins < start) {
     return {
       ok: false,
-      message: `Session can only start between ${s.startTime} and ${s.endTime} (local time).`,
+      message: `Session starts at ${s.startTime}. Please wait until the slot begins.`,
+    };
+  }
+  if (mins > end) {
+    return {
+      ok: false,
+      message: `Session window ended at ${s.endTime}.`,
     };
   }
   return { ok: true };
+}
+
+function isWithinSlotTimeWindow(slot, now = Date.now()) {
+  return isWithinSlotTimeWindowForDate(slot, todayISO(), now);
+}
+
+function getSessionForSlotDate(slotId, dateISO) {
+  return getDB().sessions.find((s) => s.slotId === slotId && s.date === dateISO);
+}
+
+function isSlotSessionLocked(slotId, dateISO) {
+  const sess = getSessionForSlotDate(slotId, dateISO);
+  return !!(sess && sess.submitted);
+}
+
+function getTimetableRowStatus(slot, dateISO, now = Date.now()) {
+  const s = normalizeSlot(slot);
+  if (!slotOccursOnDate(s, dateISO)) return "no_schedule";
+  if (isSlotSessionLocked(slot.id, dateISO)) return "locked";
+  const active = getDB().sessions.find(
+    (x) => x.slotId === slot.id && x.date === dateISO && x.active && !x.submitted
+  );
+  if (active) return "live";
+  if (dateISO !== todayISO()) return "scheduled";
+  if (!s.startTime || !s.endTime) {
+    const w = isWithinSlotTimeWindowForDate(s, dateISO, now);
+    return w.ok ? "live" : "upcoming";
+  }
+  const d = new Date(now);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const start = parseTimeToMinutes(s.startTime);
+  const end = parseTimeToMinutes(s.endTime);
+  if (start != null && mins < start) return "upcoming";
+  if (end != null && mins > end) return "missed";
+  return "live";
+}
+
+function canStartSessionOnDate(slot, dateISO, now = Date.now()) {
+  if (dateISO !== todayISO()) return false;
+  if (isSlotSessionLocked(slot.id, dateISO)) return false;
+  if (getSessionForSlotDate(slot.id, dateISO)?.active) return false;
+  const w = isWithinSlotTimeWindowForDate(slot, dateISO, now);
+  return w.ok;
 }
 
 function slotStartWindowHint(slot) {
@@ -109,6 +275,7 @@ function migrateV1ToV2(raw) {
     })),
     slots: raw.slots || [],
     slotEnrollments: raw.slotEnrollments || [],
+    classEnrollments: raw.classEnrollments || [],
     sessions: (raw.sessions || []).map((s) => ({
       ...s,
       sessionSecret: s.sessionSecret || uid("sec"),
@@ -154,6 +321,7 @@ function initDB() {
       classes: [],
       slots: [],
       slotEnrollments: [],
+      classEnrollments: [],
       sessions: [],
       attendance: [],
       demoSeeded: false,
@@ -176,6 +344,8 @@ function initDB() {
 function getDB() {
   const db = JSON.parse(localStorage.getItem(DB_KEY));
   db.slots = (db.slots || []).map(normalizeSlot);
+  if (!db.classEnrollments) db.classEnrollments = [];
+  backfillClassEnrollments(db);
   return db;
 }
 
@@ -203,6 +373,9 @@ function catalogSignature(db) {
     enr: (db.slotEnrollments || [])
       .map((e) => e.slotId + "|" + e.studentId)
       .sort(),
+    classEnr: (db.classEnrollments || [])
+      .map((e) => e.classId + "|" + e.studentId)
+      .sort(),
   });
 }
 
@@ -228,6 +401,14 @@ function mergeLiveIntoDb(db, live) {
   }
   db.slotEnrollments = [...enrollMap.values()];
 
+  const classEnrollMap = new Map(
+    (db.classEnrollments || []).map((e) => [classEnrollKey(e), e])
+  );
+  for (const e of live.classEnrollments || []) {
+    if (e && e.classId && e.studentId) classEnrollMap.set(classEnrollKey(e), e);
+  }
+  db.classEnrollments = [...classEnrollMap.values()];
+
   const sessionMap = new Map(db.sessions.map((s) => [s.id, s]));
   for (const s of live.sessions || []) {
     if (s && s.id) sessionMap.set(s.id, s);
@@ -249,6 +430,7 @@ function livePayloadFromDb(db) {
     classes: db.classes || [],
     slots: db.slots || [],
     slotEnrollments: db.slotEnrollments || [],
+    classEnrollments: db.classEnrollments || [],
     sessions: db.sessions || [],
     attendance: db.attendance || [],
   };
@@ -502,6 +684,7 @@ function seedDemoData(db, { replace = false } = {}) {
   db.classes = [];
   db.slots = [];
   db.slotEnrollments = [];
+  db.classEnrollments = [];
   db.sessions = [];
   db.attendance = [];
 
@@ -546,7 +729,13 @@ function seedDemoData(db, { replace = false } = {}) {
     });
     for (let n = spec.studentFrom; n <= spec.studentTo; n++) {
       const st = studentByNum(n);
-      if (st) db.slotEnrollments.push({ slotId, studentId: st.id });
+      if (st) {
+        db.slotEnrollments.push({ slotId, studentId: st.id });
+        const ck = classEnrollKey({ classId: spec.id, studentId: st.id });
+        if (!db.classEnrollments.find((x) => classEnrollKey(x) === ck)) {
+          db.classEnrollments.push({ classId: spec.id, studentId: st.id });
+        }
+      }
     }
   });
 
@@ -650,6 +839,10 @@ function createClassWithSchedule(opts) {
   db.slots.push(slot);
   const studentIds = opts.studentIds || [];
   studentIds.forEach((studentId) => {
+    const ck = classEnrollKey({ classId: c.id, studentId });
+    if (!db.classEnrollments.find((x) => classEnrollKey(x) === ck)) {
+      db.classEnrollments.push({ classId: c.id, studentId });
+    }
     if (
       !db.slotEnrollments.find(
         (e) => e.slotId === slot.id && e.studentId === studentId
@@ -706,16 +899,293 @@ function getEnrolledStudents(slotId) {
   return getDB().users.filter((u) => u.role === "student" && ids.includes(u.id));
 }
 
+function getSlotsByClass(classId) {
+  return getDB().slots.filter((s) => s.classId === classId);
+}
+
+function getClassRosterIds(classId) {
+  return getDB()
+    .classEnrollments.filter((e) => e.classId === classId)
+    .map((e) => e.studentId);
+}
+
+function getClassRoster(classId) {
+  const ids = getClassRosterIds(classId);
+  return getDB().users.filter((u) => u.role === "student" && ids.includes(u.id));
+}
+
+function enrollStudentInAllClassSlots(db, classId, studentId) {
+  const slots = db.slots.filter((s) => s.classId === classId);
+  slots.forEach((slot) => {
+    if (
+      !db.slotEnrollments.find(
+        (e) => e.slotId === slot.id && e.studentId === studentId
+      )
+    ) {
+      db.slotEnrollments.push({ slotId: slot.id, studentId });
+    }
+  });
+}
+
+function enrollStudentInClass(classId, studentId) {
+  const db = getDB();
+  const key = classEnrollKey({ classId, studentId });
+  if (!db.classEnrollments.find((e) => classEnrollKey(e) === key)) {
+    db.classEnrollments.push({ classId, studentId });
+  }
+  enrollStudentInAllClassSlots(db, classId, studentId);
+  setDB(db);
+  notifyUpdate();
+}
+
+function unenrollStudentFromSlot(slotId, studentId) {
+  const db = getDB();
+  db.slotEnrollments = db.slotEnrollments.filter(
+    (e) => !(e.slotId === slotId && e.studentId === studentId)
+  );
+  setDB(db);
+  notifyUpdate();
+}
+
+function unenrollStudentFromClass(classId, studentId) {
+  const db = getDB();
+  db.classEnrollments = db.classEnrollments.filter(
+    (e) => !(e.classId === classId && e.studentId === studentId)
+  );
+  const slotIds = new Set(
+    db.slots.filter((s) => s.classId === classId).map((s) => s.id)
+  );
+  db.slotEnrollments = db.slotEnrollments.filter(
+    (e) => !(slotIds.has(e.slotId) && e.studentId === studentId)
+  );
+  setDB(db);
+  notifyUpdate();
+}
+
+function findExactSlotForSchedule(classId, dayOfWeek, startTime) {
+  return getSlotsByClass(classId).find((slot) => {
+    const s = normalizeSlot(slot);
+    return s.dayOfWeek === dayOfWeek && s.startTime === startTime;
+  });
+}
+
+function enrollClassRosterIntoSlot(db, slotId, classId) {
+  getClassRosterIds(classId).forEach((studentId) => {
+    if (
+      !db.slotEnrollments.find(
+        (e) => e.slotId === slotId && e.studentId === studentId
+      )
+    ) {
+      db.slotEnrollments.push({ slotId, studentId });
+    }
+  });
+}
+
+function createSlotForClass(classId, teacherId, opts = {}) {
+  const { dayOfWeek, startTime, endTime, subject } = opts;
+  if (dayOfWeek == null || !startTime || !endTime) {
+    throw new Error("Day and period times are required");
+  }
+  const db = getDB();
+  const cls = db.classes.find((c) => c.id === classId);
+  if (!cls) throw new Error("Class not found");
+  if (!teacherId) throw new Error("Teacher is required");
+
+  let slot = findExactSlotForSchedule(classId, dayOfWeek, startTime);
+  if (slot) {
+    slot = db.slots.find((s) => s.id === slot.id);
+    slot.teacherId = teacherId;
+    if (subject !== undefined) slot.subject = subject || null;
+    slot.endTime = endTime;
+    slot.label = formatSlotLabel(dayOfWeek, startTime, endTime);
+  } else {
+    slot = {
+      id: uid("slot"),
+      classId,
+      teacherId,
+      dayOfWeek,
+      startTime,
+      endTime,
+      subject: subject || null,
+      label: formatSlotLabel(dayOfWeek, startTime, endTime),
+    };
+    db.slots.push(slot);
+  }
+  if (!cls.ownerTeacherId) cls.ownerTeacherId = teacherId;
+  enrollClassRosterIntoSlot(db, slot.id, classId);
+  setDB(db);
+  notifyUpdate();
+  return slot;
+}
+
+function updateSlot(slotId, patch = {}) {
+  const db = getDB();
+  const slot = db.slots.find((s) => s.id === slotId);
+  if (!slot) throw new Error("Slot not found");
+  if (patch.teacherId != null) slot.teacherId = patch.teacherId;
+  if (patch.subject !== undefined) slot.subject = patch.subject || null;
+  if (patch.dayOfWeek != null) slot.dayOfWeek = patch.dayOfWeek;
+  if (patch.startTime != null) slot.startTime = patch.startTime;
+  if (patch.endTime != null) slot.endTime = patch.endTime;
+  if (
+    patch.dayOfWeek != null ||
+    patch.startTime != null ||
+    patch.endTime != null
+  ) {
+    slot.label = formatSlotLabel(
+      slot.dayOfWeek,
+      slot.startTime,
+      slot.endTime
+    );
+  }
+  setDB(db);
+  notifyUpdate();
+  return slot;
+}
+
+function deleteSlot(slotId) {
+  const db = getDB();
+  const slot = db.slots.find((s) => s.id === slotId);
+  if (!slot) throw new Error("Slot not found");
+  const hasSubmitted = db.sessions.some(
+    (s) => s.slotId === slotId && s.submitted
+  );
+  if (hasSubmitted) {
+    throw new Error("Cannot remove a period that has submitted attendance.");
+  }
+  db.slots = db.slots.filter((s) => s.id !== slotId);
+  db.slotEnrollments = db.slotEnrollments.filter((e) => e.slotId !== slotId);
+  db.sessions = db.sessions.filter((s) => s.slotId !== slotId);
+  db.attendance = db.attendance.filter((a) => a.slotId !== slotId);
+  setDB(db);
+  notifyUpdate();
+}
+
+function clearSlotAtPeriod(classId, dayOfWeek, periodIndex) {
+  const slot = findSlotForTimetableCell(classId, dayOfWeek, periodIndex);
+  if (!slot) return null;
+  const period = getPeriodByIndex(periodIndex);
+  const exact = findExactSlotForSchedule(
+    classId,
+    dayOfWeek,
+    period ? period.start : slot.startTime
+  );
+  deleteSlot((exact || slot).id);
+  return true;
+}
+
+function assignSlotAtPeriod(classId, dayOfWeek, periodIndex, teacherId, subject) {
+  const period = getPeriodByIndex(periodIndex);
+  if (!period) throw new Error("Invalid period");
+  return createSlotForClass(classId, teacherId, {
+    dayOfWeek: Number(dayOfWeek),
+    startTime: period.start,
+    endTime: period.end,
+    subject,
+  });
+}
+
+function slotDisplaySubject(slot) {
+  const s = normalizeSlot(slot);
+  if (s.subject) return s.subject;
+  const t = getUserById(s.teacherId);
+  return (t && t.subject) || "";
+}
+
+function getTeacherDashboard(teacherId) {
+  const db = getDB();
+  const slots = getSlotsByTeacher(teacherId);
+  const slotIds = new Set(slots.map((s) => s.id));
+  const classes = getClassesByTeacher(teacherId);
+  const studentIds = new Set();
+  db.slotEnrollments.forEach((e) => {
+    if (slotIds.has(e.slotId)) studentIds.add(e.studentId);
+  });
+  const sessions = db.sessions.filter((sess) => {
+    if (!slotIds.has(sess.slotId)) return false;
+    return sess.submitted;
+  });
+  const sessionIds = new Set(sessions.map((s) => s.id));
+  const attn = db.attendance.filter((a) => sessionIds.has(a.sessionId));
+  let marked = 0;
+  let present = 0;
+  attn.forEach((a) => {
+    marked++;
+    if (isPresentStatus(a.status)) present++;
+  });
+  const now = new Date();
+  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const sessionsThisMonth = sessions.filter((s) =>
+    String(s.date).startsWith(monthPrefix)
+  );
+  return {
+    teacherId,
+    classCount: classes.length,
+    slotCount: slots.length,
+    studentCount: studentIds.size,
+    sessionsSubmitted: sessions.length,
+    sessionsThisMonth: sessionsThisMonth.length,
+    attendanceMarked: marked,
+    attendancePresent: present,
+    attendanceRate: marked ? Math.round((present / marked) * 100) : null,
+    slots,
+    classes,
+    recentSessions: sessions
+      .slice()
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
+      .slice(0, 15),
+  };
+}
+
+function getStudentDashboard(studentId) {
+  const db = getDB();
+  const classIds = new Set();
+  db.classEnrollments
+    .filter((e) => e.studentId === studentId)
+    .forEach((e) => classIds.add(e.classId));
+  const slots = getSlotsByStudent(studentId);
+  slots.forEach((s) => classIds.add(s.classId));
+  const classes = [...classIds]
+    .map((id) => getClassById(id))
+    .filter(Boolean);
+  const attn = getAttendanceForStudent(studentId);
+  let marked = 0;
+  let present = 0;
+  attn.forEach((a) => {
+    if (a.status === "pending_review") return;
+    marked++;
+    if (isPresentStatus(a.status)) present++;
+  });
+  return {
+    studentId,
+    classCount: classes.length,
+    slotCount: slots.length,
+    attendanceRate: marked ? Math.round((present / marked) * 100) : null,
+    attendanceMarked: marked,
+    attendancePresent: present,
+    slots: sortSlotsByTime(slots),
+    classes,
+    recentAttendance: attn
+      .slice()
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 20),
+  };
+}
+
 // Sessions
 async function startSessionForToday(slotId) {
   const db = getDB();
   const slot = db.slots.find((s) => s.id === slotId);
   if (!slot) throw new Error("Slot not found");
-  const windowCheck = isWithinSlotTimeWindow(slot);
+  const date = todayISO();
+  if (isSlotSessionLocked(slotId, date)) {
+    throw new Error("Today's session for this slot is already closed.");
+  }
+  const windowCheck = isWithinSlotTimeWindowForDate(slot, date);
   if (!windowCheck.ok) throw new Error(windowCheck.message);
 
   db.sessions.forEach((s) => {
-    if (s.slotId === slotId && s.date === todayISO() && s.active) s.active = false;
+    if (s.slotId === slotId && s.date === date && s.active) s.active = false;
   });
   const sess = {
     id: uid("s"),
@@ -736,26 +1206,12 @@ async function startSessionForToday(slotId) {
   await pushLiveToServer(db);
   return sess;
 }
-function endSession(sessionId) {
-  const db = getDB();
-  const s = db.sessions.find((x) => x.id === sessionId);
-  if (s) {
-    s.active = false;
-    setDB(db);
-    notifyUpdate();
-  }
+function endSession(sessionId, teacherId) {
+  if (!teacherId) throw new Error("Teacher id required");
+  return finalizeSession(sessionId, teacherId, true);
 }
 function reopenSession(sessionId) {
-  const db = getDB();
-  const s = db.sessions.find((x) => x.id === sessionId);
-  if (!s) throw new Error("Session not found");
-  s.submitted = false;
-  s.submittedAt = null;
-  s.submittedBy = null;
-  s.active = true;
-  setDB(db);
-  notifyUpdate();
-  return s;
+  throw new Error("Closed sessions cannot be reopened.");
 }
 function getSessionById(id) {
   return getDB().sessions.find((s) => s.id === id);

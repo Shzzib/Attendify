@@ -1,51 +1,92 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Attendify - Teacher</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav class="nav"><div class="brand">Attendify - Teacher</div><div class="nav-links"><button class="link" onclick="logout()">Logout</button></div></nav>
+<nav class="nav"><div class="brand">Attendify - Teacher</div><div class="nav-links"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false">Dark mode</button><button class="link" onclick="logout()">Logout</button></div></nav>
 <div class="container">
   <div class="card profile" id="profileBox"></div>
 
-  <div class="card"><h2>Your hour slots</h2>
-    <p class="notice">Classes and rosters are assigned by admin. Select a slot, start a session, then submit attendance when done.</p>
+  <div class="card">
+    <h2>Timetable</h2>
+    <p class="notice">Today’s classes are shown by default. Start a session only when the status is <strong>Live</strong> (within the scheduled time). End session closes QR, marks unmarked students absent, and cannot be undone for that day.</p>
     <p id="syncStatus" class="notice" aria-live="polite"></p>
-    <div id="slotsList"></div>
+    <div class="row" style="align-items:flex-end;margin-top:var(--space-3)">
+      <div class="col" style="flex:0 1 160px">
+        <label for="timetableView">View</label>
+        <select id="timetableView">
+          <option value="today" selected>Today</option>
+          <option value="week">Weekly</option>
+          <option value="date">Pick a date</option>
+        </select>
+      </div>
+      <div class="col hidden" id="weekNavWrap">
+        <label>Week</label>
+        <div class="cluster">
+          <button type="button" id="weekPrev" class="secondary btn-sm">Prev</button>
+          <span id="weekLabel" class="notice" style="margin:0"></span>
+          <button type="button" id="weekNext" class="secondary btn-sm">Next</button>
+        </div>
+      </div>
+      <div class="col hidden" id="datePickWrap" style="flex:0 1 200px">
+        <label for="timetableDate">Date</label>
+        <input id="timetableDate" type="date">
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:var(--space-4)">
+      <table class="data-table" id="timetableTable">
+        <thead>
+          <tr>
+            <th id="thDay" class="hidden">Day</th>
+            <th>Time</th>
+            <th>Class</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="timetableBody"></tbody>
+      </table>
+    </div>
   </div>
 
-  <div class="card">
-    <h2>Active session &amp; QR (today)</h2>
-    <div id="sessionInfo" class="notice">No active session selected.</div>
+  <div class="card card--session">
+    <h2>Active session &amp; QR</h2>
+    <div id="sessionInfo" class="notice">Select or start a class from the timetable.</div>
     <div id="sessionCodeBox" class="session-code hidden"></div>
     <div id="qrCountdown" class="notice"></div>
     <div id="qrcode"></div>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+    <div class="cluster" style="justify-content:center;margin-top:var(--space-3)">
       <button type="button" id="endSession" class="danger">End session</button>
       <button type="button" id="submitAttendance" class="secondary">Submit attendance</button>
-      <button type="button" id="reopenSession" class="secondary hidden">Reopen session</button>
     </div>
+    <p class="notice" style="margin-top:var(--space-3);font-size:13px">End session and Submit both finalize attendance (unmarked → absent) and lock the slot for today.</p>
   </div>
 
   <div class="card">
     <h2>Roster (selected slot • today)</h2>
     <div class="table-wrap">
-    <table>
+    <table class="data-table">
       <thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Time</th><th>Photo</th><th>Actions</th></tr></thead>
       <tbody id="attn"></tbody>
     </table>
     </div>
   </div>
 </div>
-<footer><small>QR refreshes every 10 seconds. Share session code with class. Submit when done.</small></footer>
+<footer><small>Use the timetable to start sessions in the live window only. QR refreshes every 10 seconds.</small></footer>
 <script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
 requireRole('teacher');
+wireThemeToggle();
 const user = currentUser();
 document.getElementById('profileBox').innerHTML = `<h3>Welcome, ${user.name}</h3><p>Subject: ${user.subject||''}</p><p class="notice">Username: ${user.email}</p>`;
 
@@ -53,35 +94,112 @@ let selectedSlot = null;
 let activeSession = null;
 let qrTimer = null;
 let qrCountdownTimer = null;
+let weekOffset = 0;
 
-function renderSlots() {
-  const slots = getSlotsByTeacher(user.id);
-  const root = document.getElementById('slotsList');
-  root.innerHTML = '';
-  if (slots.length === 0) {
-    root.innerHTML = '<p class="notice">No hour slots assigned yet. Ask admin to create a class and assign you.</p>';
+const viewEl = document.getElementById('timetableView');
+const weekNavWrap = document.getElementById('weekNavWrap');
+const datePickWrap = document.getElementById('datePickWrap');
+const thDay = document.getElementById('thDay');
+const dateInput = document.getElementById('timetableDate');
+dateInput.value = todayISO();
+
+function statusLabel(status) {
+  const map = {
+    live: '<span class="badge badge-present">Live</span>',
+    locked: '<span class="badge badge-absent">Ended</span>',
+    upcoming: '<span class="badge badge-pending">Upcoming</span>',
+    missed: '<span class="badge badge-absent">Missed</span>',
+    scheduled: '<span class="badge">Scheduled</span>',
+  };
+  return map[status] || '<span class="badge">—</span>';
+}
+
+function timeRangeLabel(slot) {
+  const s = normalizeSlot(slot);
+  if (s.startTime && s.endTime) return `${s.startTime} – ${s.endTime}`;
+  return s.label || '—';
+}
+
+function buildTimetableRows() {
+  const slots = sortSlotsByTime(getSlotsByTeacher(user.id));
+  const view = viewEl.value;
+  const rows = [];
+
+  if (view === 'today') {
+    const d = todayISO();
+    slots.filter(s => slotOccursOnDate(s, d)).forEach(slot => {
+      rows.push({ slot, dateISO: d, showDay: false });
+    });
+  } else if (view === 'week') {
+    const dates = getWeekDates(weekOffset);
+    dates.forEach(dateISO => {
+      slots.filter(s => slotOccursOnDate(s, dateISO)).forEach(slot => {
+        rows.push({ slot, dateISO, showDay: true });
+      });
+    });
+  } else {
+    const d = dateInput.value || todayISO();
+    slots.filter(s => slotOccursOnDate(s, d)).forEach(slot => {
+      rows.push({ slot, dateISO: d, showDay: true });
+    });
+  }
+  return rows;
+}
+
+function updateViewChrome() {
+  const view = viewEl.value;
+  weekNavWrap.classList.toggle('hidden', view !== 'week');
+  datePickWrap.classList.toggle('hidden', view !== 'date');
+  thDay.classList.toggle('hidden', view === 'today');
+  if (view === 'week') {
+    const mon = getWeekDates(weekOffset)[0];
+    document.getElementById('weekLabel').textContent = 'Week of ' + formatDateShort(mon);
+  }
+}
+
+function renderTimetable() {
+  updateViewChrome();
+  const tbody = document.getElementById('timetableBody');
+  tbody.innerHTML = '';
+  const rows = buildTimetableRows();
+
+  const colspan = viewEl.value === 'today' ? 4 : 5;
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${colspan}" class="notice">No classes scheduled for this view.</td></tr>`;
     return;
   }
-  slots.forEach(s => {
-    const c = getClassById(s.classId);
-    const windowCheck = isWithinSlotTimeWindow(s);
-    const hint = slotStartWindowHint(s);
-    const div = document.createElement('div');
-    div.className = 'card inner-card';
-    const startDisabled = !windowCheck.ok;
-    div.innerHTML = `<h3>${c?c.name:''} • <span class="badge">${s.label}</span></h3>
-      ${hint ? `<p class="notice">${hint}</p>` : ''}
-      ${startDisabled ? `<p class="notice" style="color:var(--danger)">${windowCheck.message}</p>` : ''}
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-        <button type="button" data-select="${s.id}">Select</button>
-        <button type="button" class="secondary" data-start="${s.id}" ${startDisabled ? 'disabled' : ''}>Start session + QR</button>
-      </div>`;
-    root.appendChild(div);
+
+  rows.forEach(({ slot, dateISO, showDay }) => {
+    const c = getClassById(slot.classId);
+    const status = getTimetableRowStatus(slot, dateISO);
+    const canStart = canStartSessionOnDate(slot, dateISO);
+    const isSelected = selectedSlot === slot.id && dateISO === todayISO();
+    const tr = document.createElement('tr');
+    if (isSelected) tr.classList.add('timetable-row-selected');
+    tr.dataset.slotId = slot.id;
+    tr.dataset.date = dateISO;
+
+    let actions = `<button type="button" class="secondary btn-sm" data-select="${slot.id}">Select</button>`;
+    if (canStart) {
+      actions += ` <button type="button" class="btn-sm" data-start="${slot.id}">Start</button>`;
+    } else {
+      actions += ` <button type="button" class="btn-sm" disabled title="Start only when today's row is Live">Start</button>`;
+    }
+
+    const cells = [];
+    if (showDay) cells.push(`<td>${formatDateShort(dateISO)}</td>`);
+    cells.push(`<td>${timeRangeLabel(slot)}</td>`);
+    cells.push(`<td>${c ? c.name : ''}</td>`);
+    cells.push(`<td>${statusLabel(status)}</td>`);
+    cells.push(`<td><div class="cluster">${actions}</div></td>`);
+    tr.innerHTML = cells.join('');
+    tbody.appendChild(tr);
   });
-  root.querySelectorAll('[data-select]').forEach(btn => {
+
+  tbody.querySelectorAll('[data-select]').forEach(btn => {
     btn.addEventListener('click', () => selectSlot(btn.getAttribute('data-select')));
   });
-  root.querySelectorAll('[data-start]').forEach(btn => {
+  tbody.querySelectorAll('[data-start]').forEach(btn => {
     btn.addEventListener('click', () => startSession(btn.getAttribute('data-start')));
   });
 }
@@ -96,6 +214,7 @@ function selectSlot(id) {
   activeSession = getActiveSessionForToday(id) || getDB().sessions.find(
     s => s.slotId === id && s.date === todayISO() && s.submitted
   );
+  renderTimetable();
   updateSessionUI();
   renderAttendance();
 }
@@ -106,9 +225,10 @@ async function startSession(slotId) {
     activeSession = await startSessionForToday(slotId);
     updateSessionUI();
     renderAttendance();
+    renderTimetable();
   } catch (e) {
     alert(e.message);
-    renderSlots();
+    renderTimetable();
   }
 }
 
@@ -131,7 +251,7 @@ function updateSessionUI() {
   const codeBox = document.getElementById('sessionCodeBox');
   const qdiv = document.getElementById('qrcode');
   const submitBtn = document.getElementById('submitAttendance');
-  const reopenBtn = document.getElementById('reopenSession');
+  const endBtn = document.getElementById('endSession');
   qdiv.innerHTML = '';
   document.getElementById('qrCountdown').textContent = '';
 
@@ -143,8 +263,8 @@ function updateSessionUI() {
 
   if (activeSession) {
     const c = getClassById(activeSession.classId);
-  const submitted = activeSession.submitted;
-    info.textContent = (submitted ? 'Submitted: ' : 'Active: ') +
+    const submitted = activeSession.submitted;
+    info.textContent = (submitted ? 'Closed: ' : 'Active: ') +
       (c ? c.name : '') + ' • ' + activeSession.date;
     codeBox.classList.remove('hidden');
     codeBox.innerHTML = '<strong>Session code (students enter once):</strong> ' +
@@ -157,19 +277,21 @@ function updateSessionUI() {
         document.getElementById('qrCountdown').textContent =
           'QR refreshes in ' + Math.max(0, Math.ceil(msLeft / 1000)) + 's';
       }, 500);
+    } else {
+      codeBox.classList.add('hidden');
     }
     submitBtn.disabled = submitted;
-    reopenBtn.classList.toggle('hidden', !submitted);
+    endBtn.disabled = submitted;
   } else if (selectedSlot) {
-    info.textContent = 'No active session today. Start one to show QR.';
+    info.textContent = 'No active session. Start from the timetable when status is Live.';
     codeBox.classList.add('hidden');
     submitBtn.disabled = true;
-    reopenBtn.classList.add('hidden');
+    endBtn.disabled = true;
   } else {
-    info.textContent = 'No slot selected.';
+    info.textContent = 'Select or start a class from the timetable.';
     codeBox.classList.add('hidden');
     submitBtn.disabled = true;
-    reopenBtn.classList.add('hidden');
+    endBtn.disabled = true;
   }
 }
 
@@ -188,7 +310,7 @@ function renderAttendance() {
   const recs = getAttendanceForSlotDate(selectedSlot, todayISO());
   const session = activeSession;
   const sessionId = session ? session.id : null;
-  const canEdit = session && !session.submitted;
+  const canEdit = session && session.active && !session.submitted;
 
   students.forEach(s => {
     const rec = sessionId
@@ -224,23 +346,32 @@ function renderAttendance() {
   });
 }
 
+function confirmEndSession() {
+  return confirm(
+    'End session? QR will close and unmarked students will be marked absent. This cannot be undone today.'
+  );
+}
+
 document.getElementById('endSession').addEventListener('click', () => {
-  if (activeSession && activeSession.active) {
-    endSession(activeSession.id);
+  if (!activeSession || activeSession.submitted) return;
+  if (!confirmEndSession()) return;
+  try {
+    endSession(activeSession.id, user.id);
     activeSession = getSessionById(activeSession.id);
     clearQrTimers();
     updateSessionUI();
     renderAttendance();
-  }
+    renderTimetable();
+  } catch (e) { alert(e.message); }
 });
 
 document.getElementById('submitAttendance').addEventListener('click', () => {
-  if (!activeSession) return;
+  if (!activeSession || activeSession.submitted) return;
   const pending = getEnrolledStudents(selectedSlot).filter(s => {
     const r = getAttendanceRecord(s.id, activeSession.id);
     return r && r.status === 'pending_review';
   });
-  let msg = 'Submit and mark all unmarked students as absent?';
+  let msg = 'Submit and mark all unmarked students as absent? This cannot be undone today.';
   if (pending.length) {
     msg = pending.length + ' student(s) still pending review. Submit anyway and mark unmarked as absent?';
   }
@@ -250,30 +381,34 @@ document.getElementById('submitAttendance').addEventListener('click', () => {
     activeSession = getSessionById(activeSession.id);
     updateSessionUI();
     renderAttendance();
+    renderTimetable();
   } catch (e) { alert(e.message); }
-});
-
-document.getElementById('reopenSession').addEventListener('click', () => {
-  if (!activeSession || !confirm('Reopen session for corrections?')) return;
-  reopenSession(activeSession.id);
-  activeSession = getSessionById(activeSession.id);
-  updateSessionUI();
-  renderAttendance();
 });
 
 function updateSyncStatus() {
   const ok = getSyncStatus();
   const el = document.getElementById('syncStatus');
   if (!el) return;
-  if (ok === true) el.textContent = 'Sync: connected (sessions shared with phones).';
-  else if (ok === false) {
-    el.textContent = 'Sync: offline — run npm start locally or set ATTENDIFY_SYNC_BASE in sync-config.js (see README).';
-  } else el.textContent = '';
+  el.className = 'sync-pill';
+  if (ok === true) {
+    el.classList.add('sync-pill--ok');
+    el.textContent = 'Sync connected — sessions shared with phones';
+  } else if (ok === false) {
+    el.classList.add('sync-pill--warn');
+    el.textContent = 'Sync offline — run npm start or set sync-config.js (see README)';
+  } else {
+    el.textContent = '';
+  }
 }
+
+viewEl.addEventListener('change', () => { renderTimetable(); });
+dateInput.addEventListener('change', () => { renderTimetable(); });
+document.getElementById('weekPrev').addEventListener('click', () => { weekOffset--; renderTimetable(); });
+document.getElementById('weekNext').addEventListener('click', () => { weekOffset++; renderTimetable(); });
 
 window.addEventListener('storage', (e) => {
   if (e.key === 'attendify_last_update') {
-    renderSlots();
+    renderTimetable();
     if (selectedSlot) {
       activeSession = getActiveSessionForToday(selectedSlot) || getDB().sessions.find(
         s => s.slotId === selectedSlot && s.date === todayISO() && s.submitted
@@ -285,7 +420,7 @@ window.addEventListener('storage', (e) => {
 });
 
 setInterval(() => {
-  renderSlots();
+  renderTimetable();
   updateSyncStatus();
   if (selectedSlot) {
     const live = getActiveSessionForToday(selectedSlot);
@@ -294,7 +429,7 @@ setInterval(() => {
   }
 }, 2500);
 
-renderSlots();
+renderTimetable();
 updateSyncStatus();
 </script>
 </body>

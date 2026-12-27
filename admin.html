@@ -4,280 +4,146 @@
   <meta charset="utf-8">
   <title>Attendify Admin</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav class="nav"><div class="brand">Attendify - Admin</div><div class="nav-links"><button class="link" onclick="logout()">Logout</button></div></nav>
+<nav class="nav"><div class="brand">Attendify - Admin</div><div class="nav-links"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false">Dark mode</button><button class="link" onclick="logout()">Logout</button></div></nav>
 <div class="container">
-  <div class="card">
+  <div class="admin-tabs" role="tablist">
+    <button type="button" class="is-active" data-tab="classes" role="tab">Classes</button>
+    <button type="button" data-tab="people" role="tab">People</button>
+    <button type="button" data-tab="reports" role="tab">Reports</button>
+    <button type="button" data-tab="setup" role="tab">Setup</button>
+  </div>
+
+  <div id="panel-classes" class="admin-tab-panel card" role="tabpanel">
+    <h2>Classes</h2>
+    <p class="notice">Open a class to manage students and the weekly timetable. Drag teachers onto periods or click a cell to assign.</p>
+    <div class="admin-toolbar">
+      <div class="grow"><label for="classSearch">Search</label><input id="classSearch" type="search" placeholder="Class name…"></div>
+      <button type="button" id="refreshClassesBtn" class="secondary">Refresh</button>
+    </div>
+    <div class="card" style="margin-top:0;padding:var(--space-4);background:var(--bg-subtle);border-style:dashed;">
+      <h3 style="margin-top:0;">New class</h3>
+      <div class="row">
+        <div class="col"><label>Name</label><input id="newClassName" placeholder="e.g. CSE-A Y3"></div>
+        <div class="col"><label>Radius (m)</label><input id="newClassRadius" type="number" value="150"></div>
+        <div class="col"><label>Homeroom teacher (optional)</label><select id="newClassTeacher"><option value="">—</option></select></div>
+      </div>
+      <p class="notice" id="newClassGeoStatus">Geofence: not set</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" id="newClassUseLoc" class="secondary">Use my location</button>
+        <button type="button" id="newClassBtn">Create class</button>
+      </div>
+      <p id="newClassMsg" class="notice"></p>
+    </div>
+
+    <details class="quick-setup">
+      <summary>Quick setup: class + first period + enroll students</summary>
+      <p class="notice">Same as the one-step wizard — use the class detail timetable for additional periods.</p>
+      <div class="row">
+        <div class="col"><label>Class name</label><input id="wizClassName"></div>
+        <div class="col"><label>Radius (m)</label><input id="wizClassRadius" type="number" value="150"></div>
+      </div>
+      <p class="notice" id="wizGeoStatus">Location: not set</p>
+      <button type="button" id="wizUseLoc" class="secondary">Use my location for geofence</button>
+      <div class="row" style="margin-top:12px;">
+        <div class="col"><label>Day</label><select id="wizDay"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+        <div class="col"><label>Start</label><input id="wizStart" type="time" value="09:00"></div>
+        <div class="col"><label>End</label><input id="wizEnd" type="time" value="10:00"></div>
+        <div class="col"><label>Teacher</label><select id="wizTeacher"></select></div>
+      </div>
+      <div style="margin-top:12px;">
+        <label>Enroll students (Ctrl/Cmd + click)</label>
+        <select id="wizStudents" class="wiz-students-multi" multiple size="6"></select>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="wizSelectAllStudents" class="secondary">Select all</button>
+          <button type="button" id="wizClearStudents" class="secondary">Clear</button>
+        </div>
+      </div>
+      <div style="margin-top:12px;"><button type="button" id="createClassWizardBtn">Create class + slot + enrollments</button></div>
+      <p id="wizMsg" class="notice"></p>
+    </details>
+
+    <div class="table-wrap" style="margin-top:var(--space-4);">
+      <table id="classesListTable" class="data-table">
+        <thead><tr><th>Name</th><th>Homeroom</th><th>Periods</th><th>Students</th><th>Geo</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="panel-people" class="admin-tab-panel card hidden" role="tabpanel">
+    <h2>People</h2>
+    <div class="admin-subnav">
+      <button type="button" class="is-active" data-people="teachers">Teachers</button>
+      <button type="button" data-people="students">Students</button>
+      <button type="button" data-people="add">Add user</button>
+    </div>
+    <div id="people-teachers">
+      <p class="notice">Click a teacher for timetable and session stats.</p>
+      <div class="table-wrap"><table id="teachersTable" class="data-table"><thead><tr><th>Name</th><th>Username</th><th>Subject</th><th>Classes</th><th>Students</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div id="people-students" class="hidden">
+      <p class="notice">Click a student for weekly schedule and attendance.</p>
+      <div class="table-wrap"><table id="studentsTable" class="data-table"><thead><tr><th>Name</th><th>Username</th><th>Roll</th><th>Face</th><th>Attendance</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div id="people-add" class="hidden">
+      <p class="notice">No public sign-up. Students enroll face on first login.</p>
+      <div class="row">
+        <div class="col"><label>Name</label><input id="uName"></div>
+        <div class="col"><label>Username</label><input id="uEmail" placeholder="e.g. student51"></div>
+        <div class="col"><label>Password</label><input id="uPass" placeholder="pass"></div>
+        <div class="col"><label>Role</label><select id="uRole"><option value="teacher">Teacher</option><option value="student">Student</option></select></div>
+      </div>
+      <div id="uStudent" style="margin-top:12px;display:none">
+        <div class="row"><div class="col"><label>Roll no</label><input id="uRoll"></div><div class="col"><label>Branch</label><input id="uBranch"></div></div>
+      </div>
+      <div id="uTeacher" style="margin-top:12px;display:none">
+        <div class="row"><div class="col"><label>Subject</label><input id="uSubject"></div></div>
+      </div>
+      <div style="margin-top:12px;"><button type="button" id="createUserBtn">Create user</button></div>
+      <p id="adminMsg" class="notice"></p>
+    </div>
+  </div>
+
+  <div id="panel-reports" class="admin-tab-panel card hidden" role="tabpanel">
+    <h2>Attendance report &amp; export</h2>
+    <div class="row"><div class="col"><label>Slot</label><select id="reportSlot"></select></div><div class="col"><label>Date</label><input id="reportDate" type="date"></div></div>
+    <div style="margin-top:12px;"><button type="button" id="runReport">Run report</button><button type="button" id="exportCsv" class="secondary">Export CSV</button></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Verified by</th><th>Time</th></tr></thead><tbody id="reportBody"></tbody></table></div>
+  </div>
+
+  <div id="panel-setup" class="admin-tab-panel card hidden" role="tabpanel">
     <h2>Demo dataset</h2>
-    <p class="notice">Loads 10 teachers, 50 students (password <strong>pass</strong>), 4 classes with enrollments. Students complete face verification on first login.</p>
+    <p class="notice">Loads 10 teachers, 50 students (password <strong>pass</strong>), 4 classes with enrollments.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
       <button type="button" id="loadDemoBtn">Load demo data</button>
       <button type="button" id="reloadDemoBtn" class="secondary">Re-load demo (replaces users/classes)</button>
     </div>
     <p id="demoMsg" class="notice"></p>
   </div>
-
-  <div class="card">
-    <h2>Add teacher / student</h2>
-    <p class="notice">Accounts are created here only (no public sign-up). Students enroll their face on first login.</p>
-    <div class="row">
-      <div class="col"><label>Name</label><input id="uName"></div>
-      <div class="col"><label>Username</label><input id="uEmail" placeholder="e.g. student51"></div>
-      <div class="col"><label>Password</label><input id="uPass" placeholder="pass"></div>
-      <div class="col"><label>Role</label><select id="uRole"><option value="teacher">Teacher</option><option value="student">Student</option></select></div>
-    </div>
-    <div id="uStudent" style="margin-top:12px;display:none">
-      <div class="row"><div class="col"><label>Roll no</label><input id="uRoll"></div><div class="col"><label>Branch</label><input id="uBranch"></div></div>
-    </div>
-    <div id="uTeacher" style="margin-top:12px;display:none">
-      <div class="row"><div class="col"><label>Subject</label><input id="uSubject"></div></div>
-    </div>
-    <div style="margin-top:12px;"><button type="button" id="createUserBtn">Create user</button></div>
-    <p id="adminMsg" class="notice"></p>
-  </div>
-
-  <div class="card">
-    <h2>Create class with schedule</h2>
-    <p class="notice">Creates the class, one hour slot (day + time), assigns the teacher, and enrolls students. Teachers and enrolled students see the slot after sync (same browser immediately; phones via sync API).</p>
-    <div class="row">
-      <div class="col"><label>Class name</label><input id="wizClassName"></div>
-      <div class="col"><label>Radius (m)</label><input id="wizClassRadius" type="number" value="150"></div>
-    </div>
-    <p class="notice" id="wizGeoStatus">Location: not set</p>
-    <button type="button" id="wizUseLoc" class="secondary">Use my location for geofence</button>
-    <div class="row" style="margin-top:12px;">
-      <div class="col"><label>Day</label><select id="wizDay"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
-      <div class="col"><label>Start</label><input id="wizStart" type="time" value="09:00"></div>
-      <div class="col"><label>End</label><input id="wizEnd" type="time" value="10:00"></div>
-      <div class="col"><label>Teacher</label><select id="wizTeacher"></select></div>
-    </div>
-    <div style="margin-top:12px;">
-      <label>Enroll students (hold Ctrl/Cmd to select multiple)</label>
-      <select id="wizStudents" multiple size="6" style="width:100%;margin-top:4px;"></select>
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="wizSelectAllStudents" class="secondary">Select all students</button>
-        <button type="button" id="wizClearStudents" class="secondary">Clear selection</button>
-      </div>
-    </div>
-    <div style="margin-top:12px;"><button type="button" id="createClassWizardBtn">Create class + slot + enrollments</button></div>
-    <p id="wizMsg" class="notice"></p>
-  </div>
-
-  <div class="card">
-    <h2>Advanced: class or slot only</h2>
-    <div class="row">
-      <div class="col"><label>Class name</label><input id="className"></div>
-      <div class="col"><label>Radius (m)</label><input id="classRadius" type="number" value="150"></div>
-    </div>
-    <p class="notice" id="classGeoStatus">Location: not set</p>
-    <div style="margin-top:8px;display:flex;gap:8px;">
-      <button type="button" id="classUseLoc" class="secondary">Use my location</button>
-      <button type="button" id="createClassBtn">Create class only</button>
-    </div>
-    <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
-    <div class="row">
-      <div class="col"><label>Class</label><select id="slotClass"></select></div>
-      <div class="col"><label>Teacher</label><select id="slotTeacher"></select></div>
-      <div class="col"><label>Day</label><select id="slotDay"><option value="">Any day</option><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
-      <div class="col"><label>Start</label><input id="slotStart" type="time"></div>
-      <div class="col"><label>End</label><input id="slotEnd" type="time"></div>
-    </div>
-    <div style="margin-top:12px;"><button type="button" id="createSlotBtn">Create slot</button></div>
-  </div>
-
-  <div class="card">
-    <h2>Enroll student to specific hour</h2>
-    <div class="row">
-      <div class="col"><label>Slot</label><select id="enrollSlot"></select></div>
-      <div class="col"><label>Student</label><select id="enrollStudent"></select></div>
-    </div>
-    <div style="margin-top:12px;"><button type="button" id="enrollBtn">Enroll</button></div>
-  </div>
-
-  <div class="card">
-    <h2>Overview</h2>
-    <div class="row">
-      <div class="col"><h3>Classes</h3><table id="classesTable"><thead><tr><th>Name</th><th>Geo</th></tr></thead><tbody></tbody></table></div>
-      <div class="col"><h3>Hour slots</h3><table id="slotsTable"><thead><tr><th>Class</th><th>Teacher</th><th>Hour</th></tr></thead><tbody></tbody></table></div>
-    </div>
-    <div class="row">
-      <div class="col"><h3>Teachers</h3><table id="teachersTable"><thead><tr><th>Name</th><th>Username</th><th>Subject</th></tr></thead><tbody></tbody></table></div>
-      <div class="col"><h3>Students</h3><table id="studentsTable"><thead><tr><th>Name</th><th>Username</th><th>Roll</th><th>Face</th></tr></thead><tbody></tbody></table></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Attendance report &amp; export</h2>
-    <div class="row"><div class="col"><label>Slot</label><select id="reportSlot"></select></div><div class="col"><label>Date</label><input id="reportDate" type="date"></div></div>
-    <div style="margin-top:12px;"><button type="button" id="runReport">Run report</button><button type="button" id="exportCsv" class="secondary">Export CSV</button></div>
-    <table><thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Verified by</th><th>Time</th></tr></thead><tbody id="reportBody"></tbody></table>
-  </div>
 </div>
-<footer><small>Admin controls</small></footer>
+
+<div id="drawerBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+<aside id="adminDrawer" class="admin-drawer" aria-hidden="true" aria-label="Detail panel">
+  <div class="admin-drawer-head">
+    <div id="drawerTitleWrap"><h2 id="drawerTitle" style="margin:0;">Detail</h2><p id="drawerSubtitle" class="notice" style="margin:4px 0 0;"></p></div>
+    <button type="button" id="drawerClose" class="secondary admin-drawer-close">Close</button>
+  </div>
+  <div id="drawerBody" class="admin-drawer-body"></div>
+</aside>
+
+<div id="cellPopover" class="cell-popover hidden" role="dialog"></div>
+
+<footer><small>Admin hub — classes, timetables, people</small></footer>
 <script src="sync-config.js"></script>
 <script src="app.js"></script>
-<script>
-requireRole('admin');
-const el = id => document.getElementById(id);
-let adminGeo = { lat: null, lng: null };
-let wizGeo = { lat: null, lng: null };
-
-el('classUseLoc').addEventListener('click', () => {
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      adminGeo.lat = pos.coords.latitude;
-      adminGeo.lng = pos.coords.longitude;
-      el('classGeoStatus').textContent = `Location: ${adminGeo.lat.toFixed(5)}, ${adminGeo.lng.toFixed(5)}`;
-    },
-    () => { el('classGeoStatus').textContent = 'Location denied.'; }
-  );
-});
-
-el('wizUseLoc').addEventListener('click', () => {
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      wizGeo.lat = pos.coords.latitude;
-      wizGeo.lng = pos.coords.longitude;
-      el('wizGeoStatus').textContent = `Location: ${wizGeo.lat.toFixed(5)}, ${wizGeo.lng.toFixed(5)}`;
-    },
-    () => { el('wizGeoStatus').textContent = 'Location denied.'; }
-  );
-});
-
-function refreshOptions(){
-  const db = getDB();
-  const teachers = getUsersByRole('teacher');
-  const students = getUsersByRole('student');
-  const teacherOpts = teachers.map(t=>`<option value="${t.id}">${t.name} (${t.email})</option>`).join('');
-  el('slotClass').innerHTML = db.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
-  el('slotTeacher').innerHTML = teacherOpts;
-  el('wizTeacher').innerHTML = teacherOpts;
-  el('wizStudents').innerHTML = students.map(s=>`<option value="${s.id}">${s.name} (${s.email})</option>`).join('');
-  el('enrollSlot').innerHTML = db.slots.map(s=>{const c=getClassById(s.classId); const t=getUserById(s.teacherId); return `<option value="${s.id}">${c?c.name:''} • ${s.label} • ${t?t.name:''}</option>`}).join('');
-  el('reportSlot').innerHTML = el('enrollSlot').innerHTML;
-  el('enrollStudent').innerHTML = getUsersByRole('student').map(s=>`<option value="${s.id}">${s.name} (${s.email})</option>`).join('');
-  document.querySelector('#teachersTable tbody').innerHTML = getUsersByRole('teacher').map(t=>`<tr><td>${t.name}</td><td>${t.email}</td><td>${t.subject||''}</td></tr>`).join('');
-  document.querySelector('#studentsTable tbody').innerHTML = getUsersByRole('student').map(s=>`<tr><td>${s.name}</td><td>${s.email}</td><td>${s.roll||''}</td><td>${s.faceDescriptor && s.faceDescriptor.length?'Yes':'Pending'}</td></tr>`).join('');
-  document.querySelector('#classesTable tbody').innerHTML = getDB().classes.map(c=>`<tr><td>${c.name}</td><td>${c.geoLat!=null?`${Math.round(c.geoRadiusMeters||150)}m`:'—'}</td></tr>`).join('');
-  document.querySelector('#slotsTable tbody').innerHTML = getDB().slots.map(s=>{const c=getClassById(s.classId); const t=getUserById(s.teacherId); return `<tr><td>${c?c.name:''}</td><td>${t?t.name:''}</td><td>${s.label}</td></tr>`}).join('');
-}
-
-el('uRole').addEventListener('change', ()=>{ const r = el('uRole').value; el('uStudent').style.display = r==='student'?'block':'none'; el('uTeacher').style.display = r==='teacher'?'block':'none'; });
-el('uRole').dispatchEvent(new Event('change'));
-
-el('loadDemoBtn').addEventListener('click', () => {
-  const r = runSeedDemoData(false);
-  el('demoMsg').textContent = r.message;
-  if (r.ok) refreshOptions();
-});
-
-el('reloadDemoBtn').addEventListener('click', () => {
-  if (!confirm('Replace all teachers, students, classes, slots, sessions, and attendance with demo data?')) return;
-  const r = runSeedDemoData(true);
-  el('demoMsg').textContent = r.message;
-  refreshOptions();
-});
-
-el('createUserBtn').addEventListener('click', ()=>{
-  const name = el('uName').value.trim(); const email = el('uEmail').value.trim(); const pass = el('uPass').value.trim()||'pass'; const role = el('uRole').value;
-  const roll = el('uRoll').value.trim(); const branch = el('uBranch').value.trim(); const subject = el('uSubject').value.trim();
-  if(!name||!email){ el('adminMsg').textContent='Fill name and username'; return; }
-  try{
-    createUser({ name, email, password: pass, role, roll, branch, subject });
-    el('adminMsg').textContent='User created.';
-    refreshOptions();
-  } catch(e){ el('adminMsg').textContent=e.message; }
-});
-
-el('createClassBtn').addEventListener('click', ()=>{ const name = el('className').value.trim(); if(!name) return;
-  createClass(name, { geoLat: adminGeo.lat, geoLng: adminGeo.lng, geoRadiusMeters: parseInt(el('classRadius').value,10)||150 });
-  refreshOptions(); });
-
-el('wizSelectAllStudents').addEventListener('click', () => {
-  Array.from(el('wizStudents').options).forEach(o => { o.selected = true; });
-});
-el('wizClearStudents').addEventListener('click', () => {
-  Array.from(el('wizStudents').options).forEach(o => { o.selected = false; });
-});
-
-el('createClassWizardBtn').addEventListener('click', () => {
-  const studentIds = Array.from(el('wizStudents').selectedOptions).map(o => o.value);
-  try {
-    const r = createClassWithSchedule({
-      name: el('wizClassName').value.trim(),
-      geoLat: wizGeo.lat,
-      geoLng: wizGeo.lng,
-      geoRadiusMeters: parseInt(el('wizClassRadius').value, 10) || 150,
-      teacherId: el('wizTeacher').value,
-      dayOfWeek: el('wizDay').value,
-      startTime: el('wizStart').value,
-      endTime: el('wizEnd').value,
-      studentIds,
-    });
-    el('wizMsg').textContent = `Created "${r.class.name}" with slot ${r.slot.label}` +
-      (studentIds.length ? ` — ${studentIds.length} student(s) enrolled.` : ' — no students enrolled.');
-    refreshOptions();
-  } catch (e) {
-    el('wizMsg').textContent = e.message;
-  }
-});
-
-el('createSlotBtn').addEventListener('click', ()=>{
-  const classId = el('slotClass').value;
-  const teacherId = el('slotTeacher').value;
-  const day = el('slotDay').value;
-  const startTime = el('slotStart').value;
-  const endTime = el('slotEnd').value;
-  if(!classId||!teacherId) return;
-  if (day !== '' && startTime && endTime) {
-    createSlot(classId, teacherId, { dayOfWeek: Number(day), startTime, endTime });
-  } else if (startTime && endTime && day === '') {
-    createSlot(classId, teacherId, `${startTime}–${endTime}`);
-  } else {
-    el('adminMsg').textContent = 'Pick day + start + end, or start + end for label-only slot.';
-    return;
-  }
-  refreshOptions();
-});
-el('enrollBtn').addEventListener('click', ()=>{ const slotId = el('enrollSlot').value; const studentId = el('enrollStudent').value; if(!slotId||!studentId) return; enrollStudentToSlot(slotId,studentId); alert('Enrolled!'); refreshOptions(); });
-
-function reportStatus(rec) {
-  if (!rec) return '<span class="badge badge-absent">Absent</span>';
-  if (isPresentStatus(rec.status)) return '<span class="badge badge-present">' + attendanceLabel(rec.status) + '</span>';
-  if (rec.status === 'pending_review') return '<span class="badge badge-pending">Pending</span>';
-  return '<span class="badge badge-absent">' + attendanceLabel(rec.status) + '</span>';
-}
-
-el('runReport').addEventListener('click', ()=>{
-  const slotId = el('reportSlot').value; const date = el('reportDate').value || todayISO();
-  const sessions = getDB().sessions.filter(s => s.slotId === slotId && s.date === date);
-  const sessionIds = new Set(sessions.map(s => s.id));
-  const enrolledIds = getDB().slotEnrollments.filter(e=>e.slotId===slotId).map(e=>e.studentId);
-  const students = getDB().users.filter(u=>u.role==='student' && enrolledIds.includes(u.id));
-  const attn = getAttendanceForSlotDate(slotId,date).filter(a => sessionIds.has(a.sessionId) || sessionIds.size === 0);
-  el('reportBody').innerHTML = students.map(s=> {
-    const rec = attn.filter(a => a.studentId === s.id).sort((a,b)=>b.timestamp-a.timestamp)[0];
-    return `<tr><td>${s.name}</td><td>${s.roll||''}</td><td>${reportStatus(rec)}</td><td>${rec?(rec.verifiedBy||''):''}</td><td>${rec?new Date(rec.timestamp).toLocaleTimeString():''}</td></tr>`;
-  }).join('');
-});
-
-el('exportCsv').addEventListener('click', ()=>{
-  const slotId = el('reportSlot').value; const date = el('reportDate').value || todayISO();
-  const rows = [['Name','Roll','Branch','Status','VerifiedBy','FaceScore','Time']];
-  const enrolledIds = getDB().slotEnrollments.filter(e=>e.slotId===slotId).map(e=>e.studentId);
-  const students = getDB().users.filter(u=>u.role==='student' && enrolledIds.includes(u.id));
-  const attn = getAttendanceForSlotDate(slotId,date);
-  students.forEach(s=>{ const rec = attn.filter(a => a.studentId === s.id).sort((a,b)=>b.timestamp-a.timestamp)[0];
-    rows.push([s.name, s.roll||'', s.branch||'', rec ? attendanceLabel(rec.status) : 'Absent', rec?(rec.verifiedBy||''):'', rec?(rec.faceMatchScore??''):'', rec? new Date(rec.timestamp).toLocaleTimeString(): '']); });
-  downloadCSV('attendance-'+date+'.csv', rows);
-});
-
-window.addEventListener('storage', (e)=>{ if(e.key === 'attendify_last_update'){ refreshOptions(); } });
-
-refreshOptions();
-document.getElementById('reportDate').value = todayISO();
-</script>
+<script src="admin.js"></script>
+<script>requireRole('admin');</script>
 </body>
 </html>
