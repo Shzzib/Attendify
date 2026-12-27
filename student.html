@@ -31,24 +31,13 @@
 
   <div class="card">
     <div class="steps">
-      <span id="step1" class="step active">1. Session code</span>
-      <span id="step2" class="step">2. Scan QR</span>
-      <span id="step3" class="step">3. Verify face</span>
+      <span id="step1" class="step active">1. Scan QR</span>
+      <span id="step2" class="step">2. Verify face</span>
     </div>
 
-    <div id="panelCode">
-      <h2>Session code</h2>
-      <p class="notice">Enter the 4-digit code shown on the teacher screen (once per session).</p>
-      <div class="row">
-        <div class="col"><label>Code</label><input id="sessionCodeInput" maxlength="4" placeholder="1234"></div>
-      </div>
-      <p id="codeMsg" class="notice"></p>
-      <button type="button" id="goToScan" class="secondary">Continue to scan</button>
-    </div>
-
-    <div id="panelScan" class="hidden">
+    <div id="panelScan">
       <h2>Scan QR</h2>
-      <p class="notice">Use the rear camera. QR changes every 10 seconds.</p>
+      <p class="notice">Use the rear camera. QR changes every 10 seconds. You will enter the 4-digit session code after a successful scan.</p>
       <div id="reader"></div>
       <p id="scanMsg" class="notice"></p>
       <div style="margin-top:8px;">
@@ -160,12 +149,11 @@ let pendingPayload = null;
 let scanLock = false;
 
 function setStep(n) {
-  ['step1','step2','step3'].forEach((id, i) => {
+  ['step1', 'step2'].forEach((id, i) => {
     document.getElementById(id).classList.toggle('active', i + 1 === n);
   });
-  document.getElementById('panelCode').classList.toggle('hidden', n !== 1);
-  document.getElementById('panelScan').classList.toggle('hidden', n !== 2);
-  document.getElementById('panelVerify').classList.toggle('hidden', n !== 3);
+  document.getElementById('panelScan').classList.toggle('hidden', n !== 1);
+  document.getElementById('panelVerify').classList.toggle('hidden', n !== 2);
 }
 
 function renderSlots() {
@@ -194,27 +182,7 @@ function renderAttendance() {
   });
 }
 
-// Show scan panel when user has code ready (optional pre-store)
 setStep(1);
-
-function savePendingCode() {
-  const code = document.getElementById('sessionCodeInput').value.trim();
-  if (code.length === 4) {
-    sessionStorage.setItem('attendify_pending_session_code', code);
-    document.getElementById('codeMsg').textContent = 'Code saved. You can scan QR now.';
-    return true;
-  }
-  return false;
-}
-document.getElementById('sessionCodeInput').addEventListener('change', () => { savePendingCode(); });
-document.getElementById('goToScan').addEventListener('click', () => {
-  savePendingCode();
-  setStep(2);
-  document.getElementById('codeMsg').textContent =
-    document.getElementById('sessionCodeInput').value.trim().length === 4
-      ? 'Code saved.'
-      : 'You will be asked for the code after scanning if needed.';
-});
 
 async function stopQrScanner() {
   if (html5Qrcode) {
@@ -261,8 +229,7 @@ async function onScanSuccess(decodedText) {
   }
 
   const sess = getSessionById(payload.sessionId);
-  let code = getStoredSessionCodeForStudent(payload.sessionId) ||
-    sessionStorage.getItem('attendify_pending_session_code') || '';
+  let code = getStoredSessionCodeForStudent(payload.sessionId) || '';
   if (!validateSessionCode(payload.sessionId, code)) {
     const entered = prompt('Enter the 4-digit session code from teacher screen:');
     if (!entered || !validateSessionCode(payload.sessionId, entered)) {
@@ -277,7 +244,7 @@ async function onScanSuccess(decodedText) {
   pendingPayload = { ...payload, geoOk: !geo.skipped && geo.ok, networkOk: true };
   await stopQrScanner();
   document.getElementById('scanMsg').textContent = 'QR OK — verify your face.';
-  setStep(3);
+  setStep(2);
   try {
     verifyStream = await startCameraPreview(document.getElementById('verifyVideo'), 'user');
   } catch (e) {
@@ -302,7 +269,7 @@ document.getElementById('cancelVerify').addEventListener('click', async () => {
   stopCameraStream(verifyStream);
   verifyStream = null;
   pendingPayload = null;
-  setStep(2);
+  setStep(1);
 });
 
 document.getElementById('takeVerifyPhoto').addEventListener('click', async () => {

@@ -7,8 +7,10 @@ const FACE_MATCH_THRESHOLD = 0.6;
 
 function todayISO() {
   const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function notifyUpdate() {
@@ -101,7 +103,6 @@ function getDB() {
 }
 
 const SYNC_API = "/api/demo-sync";
-let _serverSyncAvailable = null;
 let _syncPullPromise = null;
 
 function setDBLocal(db) {
@@ -125,7 +126,6 @@ function mergeLiveIntoDb(db, live) {
 }
 
 async function pushLiveToServer(db) {
-  if (_serverSyncAvailable === false) return;
   try {
     const r = await fetch(SYNC_API, {
       method: "PUT",
@@ -135,31 +135,24 @@ async function pushLiveToServer(db) {
         attendance: db.attendance,
       }),
     });
-    if (r.ok) _serverSyncAvailable = true;
-    else if (r.status === 404) _serverSyncAvailable = false;
+    return r.ok;
   } catch (e) {
-    _serverSyncAvailable = false;
+    return false;
   }
 }
 
 async function pullLiveFromServer() {
-  if (_serverSyncAvailable === false) return false;
   if (_syncPullPromise) return _syncPullPromise;
   _syncPullPromise = (async () => {
     try {
       const r = await fetch(SYNC_API, { cache: "no-store" });
-      if (!r.ok) {
-        if (r.status === 404) _serverSyncAvailable = false;
-        return false;
-      }
-      _serverSyncAvailable = true;
+      if (!r.ok) return false;
       const live = await r.json();
       const db = getDB();
       mergeLiveIntoDb(db, live);
       setDBLocal(db);
       return true;
     } catch (e) {
-      _serverSyncAvailable = false;
       return false;
     } finally {
       _syncPullPromise = null;
@@ -785,7 +778,11 @@ function parseQRPayload(text) {
 
 async function validateQRPayload(payload) {
   await pullLiveFromServer();
-  const sess = getSessionById(payload.sessionId);
+  let sess = getSessionById(payload.sessionId);
+  if (!sess) {
+    await pullLiveFromServer();
+    sess = getSessionById(payload.sessionId);
+  }
   if (!sess) return { ok: false, message: "Session not found." };
   if (!sess.active) return { ok: false, message: "Session not active." };
   if (sess.submitted) return { ok: false, message: "Session already submitted." };

@@ -45,7 +45,7 @@ Teachers `teacher05`–`teacher10` are available for admin to assign to new slot
 1. On your laptop, run `start.command` (macOS) or `start.bat` (Windows).
 2. Note the **phone URL** printed in the terminal (e.g. `http://192.168.1.5:8080/login.html`).
 3. On your phone, open that URL in the browser.
-4. **Student:** `student01` / `pass` → complete face enrollment → when teacher starts session, enter code, scan QR, verify face.
+4. **Student:** `student01` / `pass` → complete face enrollment → scan teacher QR → enter 4-digit code when prompted → verify face.
 5. **Teacher:** `teacher01` / `pass` → start session → share code → submit attendance to lock present/absent roster.
 
 If the camera does not work on iPhone Safari over HTTP, try Chrome on Android on the same URL, or use `ngrok http 8080` for HTTPS.

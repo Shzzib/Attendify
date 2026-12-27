@@ -9,7 +9,6 @@ const path = require("path");
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = __dirname;
 const LIVE_FILE = path.join(ROOT, "attendify_live.json");
-
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

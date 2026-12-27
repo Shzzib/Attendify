@@ -26,7 +26,7 @@ Cameras often require **HTTPS** on iOS Safari; Android Chrome on LAN HTTP usuall
 ## Security flow (v2)
 
 1. **Admin** creates users, classes, hour slots, enrollments, and assigns teachers.
-2. **Student** logs in once, enrolls face, then for each session: session code → scan QR → geofence → selfie match → Present or Pending review.
+2. **Student** logs in once, enrolls face, then for each session: scan QR → enter 4-digit code when prompted → geofence → selfie match → Present or Pending review.
 3. **Teacher** starts session, shows rotating **QR** (10s) and **4-digit code**, reviews roster, **Submit attendance** (unmarked → absent).
 4. **Admin** runs reports per slot/date (Present / Absent).
 
