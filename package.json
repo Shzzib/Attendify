@@ -1,0 +1,9 @@
+{
+  "name": "attendify",
+  "private": true,
+  "version": "2.0.0",
+  "description": "QR attendance with shared session sync for phone + laptop",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

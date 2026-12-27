@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Attendify Admin</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="nav"><div class="brand">Attendify - Admin</div><div class="nav-links"><button class="link" onclick="logout()">Logout</button></div></nav>
+<div class="container">
+  <div class="card">
+    <h2>Demo dataset</h2>
+    <p class="notice">Loads 10 teachers, 50 students (password <strong>pass</strong>), 4 classes with enrollments. Students complete face verification on first login.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+      <button type="button" id="loadDemoBtn">Load demo data</button>
+      <button type="button" id="reloadDemoBtn" class="secondary">Re-load demo (replaces users/classes)</button>
+    </div>
+    <p id="demoMsg" class="notice"></p>
+  </div>
+
+  <div class="card">
+    <h2>Add teacher / student</h2>
+    <p class="notice">Accounts are created here only (no public sign-up). Students enroll their face on first login.</p>
+    <div class="row">
+      <div class="col"><label>Name</label><input id="uName"></div>
+      <div class="col"><label>Username</label><input id="uEmail" placeholder="e.g. student51"></div>
+      <div class="col"><label>Password</label><input id="uPass" placeholder="pass"></div>
+      <div class="col"><label>Role</label><select id="uRole"><option value="teacher">Teacher</option><option value="student">Student</option></select></div>
+    </div>
+    <div id="uStudent" style="margin-top:12px;display:none">
+      <div class="row"><div class="col"><label>Roll no</label><input id="uRoll"></div><div class="col"><label>Branch</label><input id="uBranch"></div></div>
+    </div>
+    <div id="uTeacher" style="margin-top:12px;display:none">
+      <div class="row"><div class="col"><label>Subject</label><input id="uSubject"></div></div>
+    </div>
+    <div style="margin-top:12px;"><button type="button" id="createUserBtn">Create user</button></div>
+    <p id="adminMsg" class="notice"></p>
+  </div>
+
+  <div class="card">
+    <h2>Create class (with geofence)</h2>
+    <div class="row">
+      <div class="col"><label>Class name</label><input id="className"></div>
+      <div class="col"><label>Radius (m)</label><input id="classRadius" type="number" value="150"></div>
+    </div>
+    <p class="notice" id="classGeoStatus">Location: not set</p>
+    <div style="margin-top:8px;display:flex;gap:8px;">
+      <button type="button" id="classUseLoc" class="secondary">Use my location</button>
+      <button type="button" id="createClassBtn">Create class</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Create hour slot &amp; assign teacher</h2>
+    <div class="row">
+      <div class="col"><label>Class</label><select id="slotClass"></select></div>
+      <div class="col"><label>Teacher</label><select id="slotTeacher"></select></div>
+      <div class="col"><label>Hour (label)</label><input id="slotLabel" placeholder="e.g., 09:00–10:00"></div>
+    </div>
+    <div style="margin-top:12px;"><button type="button" id="createSlotBtn">Create slot</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Enroll student to specific hour</h2>
+    <div class="row">
+      <div class="col"><label>Slot</label><select id="enrollSlot"></select></div>
+      <div class="col"><label>Student</label><select id="enrollStudent"></select></div>
+    </div>
+    <div style="margin-top:12px;"><button type="button" id="enrollBtn">Enroll</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Overview</h2>
+    <div class="row">
+      <div class="col"><h3>Classes</h3><table id="classesTable"><thead><tr><th>Name</th><th>Geo</th></tr></thead><tbody></tbody></table></div>
+      <div class="col"><h3>Hour slots</h3><table id="slotsTable"><thead><tr><th>Class</th><th>Teacher</th><th>Hour</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="row">
+      <div class="col"><h3>Teachers</h3><table id="teachersTable"><thead><tr><th>Name</th><th>Username</th><th>Subject</th></tr></thead><tbody></tbody></table></div>
+      <div class="col"><h3>Students</h3><table id="studentsTable"><thead><tr><th>Name</th><th>Username</th><th>Roll</th><th>Face</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Attendance report &amp; export</h2>
+    <div class="row"><div class="col"><label>Slot</label><select id="reportSlot"></select></div><div class="col"><label>Date</label><input id="reportDate" type="date"></div></div>
+    <div style="margin-top:12px;"><button type="button" id="runReport">Run report</button><button type="button" id="exportCsv" class="secondary">Export CSV</button></div>
+    <table><thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Verified by</th><th>Time</th></tr></thead><tbody id="reportBody"></tbody></table>
+  </div>
+</div>
+<footer><small>Admin controls</small></footer>
+<script src="app.js"></script>
+<script>
+requireRole('admin');
+const el = id => document.getElementById(id);
+let adminGeo = { lat: null, lng: null };
+
+el('classUseLoc').addEventListener('click', () => {
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      adminGeo.lat = pos.coords.latitude;
+      adminGeo.lng = pos.coords.longitude;
+      el('classGeoStatus').textContent = `Location: ${adminGeo.lat.toFixed(5)}, ${adminGeo.lng.toFixed(5)}`;
+    },
+    () => { el('classGeoStatus').textContent = 'Location denied.'; }
+  );
+});
+
+function refreshOptions(){
+  const db = getDB();
+  el('slotClass').innerHTML = db.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  el('slotTeacher').innerHTML = getUsersByRole('teacher').map(t=>`<option value="${t.id}">${t.name} (${t.email})</option>`).join('');
+  el('enrollSlot').innerHTML = db.slots.map(s=>{const c=getClassById(s.classId); const t=getUserById(s.teacherId); return `<option value="${s.id}">${c?c.name:''} • ${s.label} • ${t?t.name:''}</option>`}).join('');
+  el('reportSlot').innerHTML = el('enrollSlot').innerHTML;
+  el('enrollStudent').innerHTML = getUsersByRole('student').map(s=>`<option value="${s.id}">${s.name} (${s.email})</option>`).join('');
+  document.querySelector('#teachersTable tbody').innerHTML = getUsersByRole('teacher').map(t=>`<tr><td>${t.name}</td><td>${t.email}</td><td>${t.subject||''}</td></tr>`).join('');
+  document.querySelector('#studentsTable tbody').innerHTML = getUsersByRole('student').map(s=>`<tr><td>${s.name}</td><td>${s.email}</td><td>${s.roll||''}</td><td>${s.faceDescriptor && s.faceDescriptor.length?'Yes':'Pending'}</td></tr>`).join('');
+  document.querySelector('#classesTable tbody').innerHTML = getDB().classes.map(c=>`<tr><td>${c.name}</td><td>${c.geoLat!=null?`${Math.round(c.geoRadiusMeters||150)}m`:'—'}</td></tr>`).join('');
+  document.querySelector('#slotsTable tbody').innerHTML = getDB().slots.map(s=>{const c=getClassById(s.classId); const t=getUserById(s.teacherId); return `<tr><td>${c?c.name:''}</td><td>${t?t.name:''}</td><td>${s.label}</td></tr>`}).join('');
+}
+
+el('uRole').addEventListener('change', ()=>{ const r = el('uRole').value; el('uStudent').style.display = r==='student'?'block':'none'; el('uTeacher').style.display = r==='teacher'?'block':'none'; });
+el('uRole').dispatchEvent(new Event('change'));
+
+el('loadDemoBtn').addEventListener('click', () => {
+  const r = runSeedDemoData(false);
+  el('demoMsg').textContent = r.message;
+  if (r.ok) refreshOptions();
+});
+
+el('reloadDemoBtn').addEventListener('click', () => {
+  if (!confirm('Replace all teachers, students, classes, slots, sessions, and attendance with demo data?')) return;
+  const r = runSeedDemoData(true);
+  el('demoMsg').textContent = r.message;
+  refreshOptions();
+});
+
+el('createUserBtn').addEventListener('click', ()=>{
+  const name = el('uName').value.trim(); const email = el('uEmail').value.trim(); const pass = el('uPass').value.trim()||'pass'; const role = el('uRole').value;
+  const roll = el('uRoll').value.trim(); const branch = el('uBranch').value.trim(); const subject = el('uSubject').value.trim();
+  if(!name||!email){ el('adminMsg').textContent='Fill name and username'; return; }
+  try{
+    createUser({ name, email, password: pass, role, roll, branch, subject });
+    el('adminMsg').textContent='User created.';
+    refreshOptions();
+  } catch(e){ el('adminMsg').textContent=e.message; }
+});
+
+el('createClassBtn').addEventListener('click', ()=>{ const name = el('className').value.trim(); if(!name) return;
+  createClass(name, { geoLat: adminGeo.lat, geoLng: adminGeo.lng, geoRadiusMeters: parseInt(el('classRadius').value,10)||150 });
+  refreshOptions(); });
+el('createSlotBtn').addEventListener('click', ()=>{ const classId = el('slotClass').value; const teacherId = el('slotTeacher').value; const label = el('slotLabel').value.trim(); if(!classId||!teacherId||!label) return; createSlot(classId,teacherId,label); refreshOptions(); });
+el('enrollBtn').addEventListener('click', ()=>{ const slotId = el('enrollSlot').value; const studentId = el('enrollStudent').value; if(!slotId||!studentId) return; enrollStudentToSlot(slotId,studentId); alert('Enrolled!'); refreshOptions(); });
+
+function reportStatus(rec) {
+  if (!rec) return '<span class="badge badge-absent">Absent</span>';
+  if (isPresentStatus(rec.status)) return '<span class="badge badge-present">' + attendanceLabel(rec.status) + '</span>';
+  if (rec.status === 'pending_review') return '<span class="badge badge-pending">Pending</span>';
+  return '<span class="badge badge-absent">' + attendanceLabel(rec.status) + '</span>';
+}
+
+el('runReport').addEventListener('click', ()=>{
+  const slotId = el('reportSlot').value; const date = el('reportDate').value || todayISO();
+  const sessions = getDB().sessions.filter(s => s.slotId === slotId && s.date === date);
+  const sessionIds = new Set(sessions.map(s => s.id));
+  const enrolledIds = getDB().slotEnrollments.filter(e=>e.slotId===slotId).map(e=>e.studentId);
+  const students = getDB().users.filter(u=>u.role==='student' && enrolledIds.includes(u.id));
+  const attn = getAttendanceForSlotDate(slotId,date).filter(a => sessionIds.has(a.sessionId) || sessionIds.size === 0);
+  el('reportBody').innerHTML = students.map(s=> {
+    const rec = attn.filter(a => a.studentId === s.id).sort((a,b)=>b.timestamp-a.timestamp)[0];
+    return `<tr><td>${s.name}</td><td>${s.roll||''}</td><td>${reportStatus(rec)}</td><td>${rec?(rec.verifiedBy||''):''}</td><td>${rec?new Date(rec.timestamp).toLocaleTimeString():''}</td></tr>`;
+  }).join('');
+});
+
+el('exportCsv').addEventListener('click', ()=>{
+  const slotId = el('reportSlot').value; const date = el('reportDate').value || todayISO();
+  const rows = [['Name','Roll','Branch','Status','VerifiedBy','FaceScore','Time']];
+  const enrolledIds = getDB().slotEnrollments.filter(e=>e.slotId===slotId).map(e=>e.studentId);
+  const students = getDB().users.filter(u=>u.role==='student' && enrolledIds.includes(u.id));
+  const attn = getAttendanceForSlotDate(slotId,date);
+  students.forEach(s=>{ const rec = attn.filter(a => a.studentId === s.id).sort((a,b)=>b.timestamp-a.timestamp)[0];
+    rows.push([s.name, s.roll||'', s.branch||'', rec ? attendanceLabel(rec.status) : 'Absent', rec?(rec.verifiedBy||''):'', rec?(rec.faceMatchScore??''):'', rec? new Date(rec.timestamp).toLocaleTimeString(): '']); });
+  downloadCSV('attendance-'+date+'.csv', rows);
+});
+
+window.addEventListener('storage', (e)=>{ if(e.key === 'attendify_last_update'){ refreshOptions(); } });
+
+refreshOptions();
+document.getElementById('reportDate').value = todayISO();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+
+<!doctype html><html><head><meta charset="utf-8"><title>Sign In - Attendify</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"></head><body>
+<nav class="nav"><div class="brand">Attendify</div><div class="nav-links"><a href="index.html">Home</a></div></nav>
+<div class="container">
+  <div class="card" style="max-width:520px;margin:40px auto;">
+    <h2>Sign In</h2>
+    <p class="notice">Use the username and password from your admin. Students complete one-time face verification on first login.</p>
+    <form id="loginForm">
+      <label>Username</label>
+      <input id="email" required placeholder="e.g. student01 or admin">
+      <label>Password</label>
+      <input id="password" type="password" required placeholder="password">
+      <div style="margin-top:12px;">
+        <button type="submit">Sign In</button>
+      </div>
+    </form>
+    <p id="msg" class="notice" style="color:var(--danger)"></p>
+  </div>
+</div>
+<script src="app.js"></script>
+<script>
+document.getElementById('loginForm').addEventListener('submit',(e)=>{e.preventDefault(); const id=document.getElementById('email').value.trim(); const pass=document.getElementById('password').value; const user = login(id, pass); if(!user){ document.getElementById('msg').textContent='Invalid credentials'; return; } if(user.role==='admin') location.href='admin.html'; else if(user.role==='teacher') location.href='teacher.html'; else location.href='student.html'; });
+</script>
+</body></html>

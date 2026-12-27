@@ -1,0 +1,275 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Attendify - Teacher</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="nav"><div class="brand">Attendify - Teacher</div><div class="nav-links"><button class="link" onclick="logout()">Logout</button></div></nav>
+<div class="container">
+  <div class="card profile" id="profileBox"></div>
+
+  <div class="card"><h2>Your hour slots</h2>
+    <p class="notice">Classes and rosters are assigned by admin. Select a slot, start a session, then submit attendance when done.</p>
+    <div id="slotsList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Active session &amp; QR (today)</h2>
+    <div id="sessionInfo" class="notice">No active session selected.</div>
+    <div id="sessionCodeBox" class="session-code hidden"></div>
+    <div id="qrCountdown" class="notice"></div>
+    <div id="qrcode"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" id="endSession" class="danger">End session</button>
+      <button type="button" id="submitAttendance" class="secondary">Submit attendance</button>
+      <button type="button" id="reopenSession" class="secondary hidden">Reopen session</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Roster (selected slot • today)</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Time</th><th>Photo</th><th>Actions</th></tr></thead>
+      <tbody id="attn"></tbody>
+    </table>
+    </div>
+  </div>
+</div>
+<footer><small>QR refreshes every 10 seconds. Share session code with class. Submit when done.</small></footer>
+<script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+requireRole('teacher');
+const user = currentUser();
+document.getElementById('profileBox').innerHTML = `<h3>Welcome, ${user.name}</h3><p>Subject: ${user.subject||''}</p><p class="notice">Username: ${user.email}</p>`;
+
+let selectedSlot = null;
+let activeSession = null;
+let qrTimer = null;
+let qrCountdownTimer = null;
+
+function renderSlots() {
+  const slots = getSlotsByTeacher(user.id);
+  const root = document.getElementById('slotsList');
+  root.innerHTML = '';
+  if (slots.length === 0) {
+    root.innerHTML = '<p class="notice">No hour slots assigned yet. Ask admin to create a class and assign you.</p>';
+    return;
+  }
+  slots.forEach(s => {
+    const c = getClassById(s.classId);
+    const div = document.createElement('div');
+    div.className = 'card inner-card';
+    div.innerHTML = `<h3>${c?c.name:''} • <span class="badge">${s.label}</span></h3>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <button type="button" data-select="${s.id}">Select</button>
+        <button type="button" class="secondary" data-start="${s.id}">Start session + QR</button>
+      </div>`;
+    root.appendChild(div);
+  });
+  root.querySelectorAll('[data-select]').forEach(btn => {
+    btn.addEventListener('click', () => selectSlot(btn.getAttribute('data-select')));
+  });
+  root.querySelectorAll('[data-start]').forEach(btn => {
+    btn.addEventListener('click', () => startSession(btn.getAttribute('data-start')));
+  });
+}
+
+function clearQrTimers() {
+  if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+  if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
+}
+
+function selectSlot(id) {
+  selectedSlot = id;
+  activeSession = getActiveSessionForToday(id) || getDB().sessions.find(
+    s => s.slotId === id && s.date === todayISO() && s.submitted
+  );
+  updateSessionUI();
+  renderAttendance();
+}
+
+function startSession(slotId) {
+  selectedSlot = slotId;
+  activeSession = startSessionForToday(slotId);
+  updateSessionUI();
+  renderAttendance();
+}
+
+async function refreshQR() {
+  if (!activeSession || !activeSession.active) return;
+  activeSession = getSessionById(activeSession.id);
+  if (!activeSession || !activeSession.active) return;
+  const qdiv = document.getElementById('qrcode');
+  qdiv.innerHTML = '';
+  const payload = await buildQRPayload(activeSession);
+  new QRCode(qdiv, { text: payload, width: 220, height: 220 });
+  const msLeft = (getQREpoch() + 1) * QR_WINDOW_MS - Date.now();
+  document.getElementById('qrCountdown').textContent =
+    'QR refreshes in ' + Math.max(0, Math.ceil(msLeft / 1000)) + 's';
+}
+
+function updateSessionUI() {
+  clearQrTimers();
+  const info = document.getElementById('sessionInfo');
+  const codeBox = document.getElementById('sessionCodeBox');
+  const qdiv = document.getElementById('qrcode');
+  const submitBtn = document.getElementById('submitAttendance');
+  const reopenBtn = document.getElementById('reopenSession');
+  qdiv.innerHTML = '';
+  document.getElementById('qrCountdown').textContent = '';
+
+  activeSession = selectedSlot
+    ? (getActiveSessionForToday(selectedSlot) || getDB().sessions.find(
+        s => s.slotId === selectedSlot && s.date === todayISO() && s.submitted
+      ))
+    : null;
+
+  if (activeSession) {
+    const c = getClassById(activeSession.classId);
+  const submitted = activeSession.submitted;
+    info.textContent = (submitted ? 'Submitted: ' : 'Active: ') +
+      (c ? c.name : '') + ' • ' + activeSession.date;
+    codeBox.classList.remove('hidden');
+    codeBox.innerHTML = '<strong>Session code (students enter once):</strong> ' +
+      '<span class="code-digit">' + activeSession.sessionCode + '</span>';
+    if (activeSession.active && !submitted) {
+      refreshQR();
+      qrTimer = setInterval(refreshQR, QR_WINDOW_MS);
+      qrCountdownTimer = setInterval(() => {
+        const msLeft = (getQREpoch() + 1) * QR_WINDOW_MS - Date.now();
+        document.getElementById('qrCountdown').textContent =
+          'QR refreshes in ' + Math.max(0, Math.ceil(msLeft / 1000)) + 's';
+      }, 500);
+    }
+    submitBtn.disabled = submitted;
+    reopenBtn.classList.toggle('hidden', !submitted);
+  } else if (selectedSlot) {
+    info.textContent = 'No active session today. Start one to show QR.';
+    codeBox.classList.add('hidden');
+    submitBtn.disabled = true;
+    reopenBtn.classList.add('hidden');
+  } else {
+    info.textContent = 'No slot selected.';
+    codeBox.classList.add('hidden');
+    submitBtn.disabled = true;
+    reopenBtn.classList.add('hidden');
+  }
+}
+
+function statusBadge(status) {
+  if (isPresentStatus(status)) return '<span class="badge badge-present">Present</span>';
+  if (isAbsentStatus(status)) return '<span class="badge badge-absent">Absent</span>';
+  if (status === 'pending_review') return '<span class="badge badge-pending">Pending</span>';
+  return '<span class="badge">—</span>';
+}
+
+function renderAttendance() {
+  const tbody = document.getElementById('attn');
+  tbody.innerHTML = '';
+  if (!selectedSlot) return;
+  const students = getEnrolledStudents(selectedSlot);
+  const recs = getAttendanceForSlotDate(selectedSlot, todayISO());
+  const session = activeSession;
+  const sessionId = session ? session.id : null;
+  const canEdit = session && !session.submitted;
+
+  students.forEach(s => {
+    const rec = sessionId
+      ? recs.find(a => a.studentId === s.id && a.sessionId === sessionId)
+      : recs.filter(a => a.studentId === s.id).sort((a,b) => b.timestamp - a.timestamp)[0];
+    const tr = document.createElement('tr');
+    const photo = rec && rec.verifyPhoto
+      ? `<img src="${rec.verifyPhoto}" class="thumb" alt="">`
+      : '—';
+    let actions = '—';
+    if (canEdit && sessionId) {
+      actions = `<button type="button" class="secondary btn-sm" data-present="${s.id}">Present</button>
+        <button type="button" class="danger btn-sm" data-absent="${s.id}">Absent</button>`;
+    }
+    tr.innerHTML = `<td>${s.name}</td><td>${s.roll||''}</td>
+      <td>${rec ? statusBadge(rec.status) : '<span class="badge">No mark</span>'}</td>
+      <td>${rec ? new Date(rec.timestamp).toLocaleTimeString() : ''}</td>
+      <td>${photo}</td><td>${actions}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll('[data-present]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      teacherSetAttendance(btn.getAttribute('data-present'), activeSession.id, true, user.id);
+      renderAttendance();
+    });
+  });
+  tbody.querySelectorAll('[data-absent]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      teacherSetAttendance(btn.getAttribute('data-absent'), activeSession.id, false, user.id);
+      renderAttendance();
+    });
+  });
+}
+
+document.getElementById('endSession').addEventListener('click', () => {
+  if (activeSession && activeSession.active) {
+    endSession(activeSession.id);
+    activeSession = getSessionById(activeSession.id);
+    clearQrTimers();
+    updateSessionUI();
+    renderAttendance();
+  }
+});
+
+document.getElementById('submitAttendance').addEventListener('click', () => {
+  if (!activeSession) return;
+  const pending = getEnrolledStudents(selectedSlot).filter(s => {
+    const r = getAttendanceRecord(s.id, activeSession.id);
+    return r && r.status === 'pending_review';
+  });
+  let msg = 'Submit and mark all unmarked students as absent?';
+  if (pending.length) {
+    msg = pending.length + ' student(s) still pending review. Submit anyway and mark unmarked as absent?';
+  }
+  if (!confirm(msg)) return;
+  try {
+    finalizeSession(activeSession.id, user.id, true);
+    activeSession = getSessionById(activeSession.id);
+    updateSessionUI();
+    renderAttendance();
+  } catch (e) { alert(e.message); }
+});
+
+document.getElementById('reopenSession').addEventListener('click', () => {
+  if (!activeSession || !confirm('Reopen session for corrections?')) return;
+  reopenSession(activeSession.id);
+  activeSession = getSessionById(activeSession.id);
+  updateSessionUI();
+  renderAttendance();
+});
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'attendify_last_update') {
+    if (selectedSlot) {
+      activeSession = getActiveSessionForToday(selectedSlot) || getDB().sessions.find(
+        s => s.slotId === selectedSlot && s.date === todayISO() && s.submitted
+      );
+    }
+    renderAttendance();
+    if (activeSession && activeSession.active) refreshQR();
+  }
+});
+
+setInterval(() => {
+  if (selectedSlot) {
+    const live = getActiveSessionForToday(selectedSlot);
+    if (live) activeSession = live;
+    renderAttendance();
+  }
+}, 2500);
+
+renderSlots();
+</script>
+</body>
+</html>
