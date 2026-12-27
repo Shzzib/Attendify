@@ -13,6 +13,81 @@ function todayISO() {
   return `${y}-${m}-${day}`;
 }
 
+const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function todaySlotDay() {
+  const js = new Date().getDay();
+  return js === 0 ? 6 : js - 1;
+}
+
+function formatSlotLabel(dayOfWeek, startTime, endTime) {
+  const day =
+    dayOfWeek != null && DAY_SHORT[dayOfWeek] ? DAY_SHORT[dayOfWeek] : "";
+  const span =
+    startTime && endTime ? `${startTime}–${endTime}` : startTime || endTime || "";
+  if (day && span) return `${day} ${span}`;
+  if (day) return day;
+  return span || "Hour slot";
+}
+
+function parseTimeToMinutes(hhmm) {
+  if (!hhmm) return null;
+  const parts = String(hhmm).split(":");
+  const h = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10) || 0;
+  if (Number.isNaN(h)) return null;
+  return h * 60 + m;
+}
+
+function normalizeSlot(slot) {
+  return {
+    ...slot,
+    dayOfWeek: slot.dayOfWeek ?? null,
+    startTime: slot.startTime ?? null,
+    endTime: slot.endTime ?? null,
+  };
+}
+
+function isSlotScheduledToday(slot) {
+  if (slot.dayOfWeek == null) return true;
+  return todaySlotDay() === slot.dayOfWeek;
+}
+
+function isWithinSlotTimeWindow(slot, now = Date.now()) {
+  const s = normalizeSlot(slot);
+  if (s.dayOfWeek != null && todaySlotDay() !== s.dayOfWeek) {
+    return {
+      ok: false,
+      message: `This slot is scheduled for ${DAY_SHORT[s.dayOfWeek]}, not today.`,
+    };
+  }
+  if (!s.startTime || !s.endTime) return { ok: true };
+  const d = new Date(now);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const start = parseTimeToMinutes(s.startTime);
+  const end = parseTimeToMinutes(s.endTime);
+  if (start == null || end == null) return { ok: true };
+  if (mins < start || mins > end) {
+    return {
+      ok: false,
+      message: `Session can only start between ${s.startTime} and ${s.endTime} (local time).`,
+    };
+  }
+  return { ok: true };
+}
+
+function slotStartWindowHint(slot) {
+  const s = normalizeSlot(slot);
+  if (s.dayOfWeek == null && !s.startTime) return "";
+  const day =
+    s.dayOfWeek != null ? DAY_SHORT[s.dayOfWeek] : "any day";
+  if (s.startTime && s.endTime) {
+    return `Scheduled: ${day}, ${s.startTime}–${s.endTime}`;
+  }
+  if (s.dayOfWeek != null) return `Scheduled: ${day}`;
+  return "";
+}
+
 function notifyUpdate() {
   localStorage.setItem("attendify_last_update", String(Date.now()));
 }
@@ -99,18 +174,60 @@ function initDB() {
 }
 
 function getDB() {
-  return JSON.parse(localStorage.getItem(DB_KEY));
+  const db = JSON.parse(localStorage.getItem(DB_KEY));
+  db.slots = (db.slots || []).map(normalizeSlot);
+  return db;
 }
 
-const SYNC_API = "/api/demo-sync";
+const SYNC_API =
+  ((typeof window !== "undefined" ? window.ATTENDIFY_SYNC_BASE : "") || "").replace(
+    /\/$/,
+    ""
+  ) + "/api/demo-sync";
 let _syncPullPromise = null;
+let _lastSyncOk = null;
+
+function getSyncStatus() {
+  return _lastSyncOk;
+}
 
 function setDBLocal(db) {
   db.version = 2;
   localStorage.setItem(DB_KEY, JSON.stringify(db));
 }
 
+function catalogSignature(db) {
+  return JSON.stringify({
+    classes: (db.classes || []).map((c) => c.id).sort(),
+    slots: (db.slots || []).map((s) => s.id).sort(),
+    enr: (db.slotEnrollments || [])
+      .map((e) => e.slotId + "|" + e.studentId)
+      .sort(),
+  });
+}
+
 function mergeLiveIntoDb(db, live) {
+  const catBefore = catalogSignature(db);
+
+  const classMap = new Map((db.classes || []).map((c) => [c.id, c]));
+  for (const c of live.classes || []) {
+    if (c && c.id) classMap.set(c.id, c);
+  }
+  db.classes = [...classMap.values()];
+
+  const slotMap = new Map((db.slots || []).map((s) => [s.id, normalizeSlot(s)]));
+  for (const s of live.slots || []) {
+    if (s && s.id) slotMap.set(s.id, normalizeSlot(s));
+  }
+  db.slots = [...slotMap.values()];
+
+  const enrollKey = (e) => e.slotId + "|" + e.studentId;
+  const enrollMap = new Map((db.slotEnrollments || []).map((e) => [enrollKey(e), e]));
+  for (const e of live.slotEnrollments || []) {
+    if (e && e.slotId && e.studentId) enrollMap.set(enrollKey(e), e);
+  }
+  db.slotEnrollments = [...enrollMap.values()];
+
   const sessionMap = new Map(db.sessions.map((s) => [s.id, s]));
   for (const s of live.sessions || []) {
     if (s && s.id) sessionMap.set(s.id, s);
@@ -122,7 +239,19 @@ function mergeLiveIntoDb(db, live) {
   }
   db.sessions = [...sessionMap.values()];
   db.attendance = [...attMap.values()];
-  return db;
+
+  const catalogChanged = catalogSignature(db) !== catBefore;
+  return { db, catalogChanged };
+}
+
+function livePayloadFromDb(db) {
+  return {
+    classes: db.classes || [],
+    slots: db.slots || [],
+    slotEnrollments: db.slotEnrollments || [],
+    sessions: db.sessions || [],
+    attendance: db.attendance || [],
+  };
 }
 
 async function pushLiveToServer(db) {
@@ -130,13 +259,12 @@ async function pushLiveToServer(db) {
     const r = await fetch(SYNC_API, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessions: db.sessions,
-        attendance: db.attendance,
-      }),
+      body: JSON.stringify(livePayloadFromDb(db)),
     });
+    _lastSyncOk = r.ok;
     return r.ok;
   } catch (e) {
+    _lastSyncOk = false;
     return false;
   }
 }
@@ -146,13 +274,19 @@ async function pullLiveFromServer() {
   _syncPullPromise = (async () => {
     try {
       const r = await fetch(SYNC_API, { cache: "no-store" });
-      if (!r.ok) return false;
+      if (!r.ok) {
+        _lastSyncOk = false;
+        return false;
+      }
       const live = await r.json();
       const db = getDB();
-      mergeLiveIntoDb(db, live);
+      const { catalogChanged } = mergeLiveIntoDb(db, live);
       setDBLocal(db);
+      if (catalogChanged) notifyUpdate();
+      _lastSyncOk = true;
       return true;
     } catch (e) {
+      _lastSyncOk = false;
       return false;
     } finally {
       _syncPullPromise = null;
@@ -296,10 +430,46 @@ const DEMO_TEACHERS = [
 ];
 
 const DEMO_CLASSES = [
-  { id: "c-demo1", name: "CSE-A Y3 (Mon)", teacherEmail: "teacher01", label: "Mon 09:00–10:00", studentFrom: 1, studentTo: 13 },
-  { id: "c-demo2", name: "CSE-A Y3 (Tue)", teacherEmail: "teacher02", label: "Tue 10:00–11:00", studentFrom: 14, studentTo: 26 },
-  { id: "c-demo3", name: "CSE-B Y3 (Wed)", teacherEmail: "teacher03", label: "Wed 11:00–12:00", studentFrom: 27, studentTo: 38 },
-  { id: "c-demo4", name: "CSE-B Y3 (Thu)", teacherEmail: "teacher04", label: "Thu 14:00–15:00", studentFrom: 39, studentTo: 50 },
+  {
+    id: "c-demo1",
+    name: "CSE-A Y3 (Mon)",
+    teacherEmail: "teacher01",
+    dayOfWeek: 0,
+    startTime: "09:00",
+    endTime: "10:00",
+    studentFrom: 1,
+    studentTo: 13,
+  },
+  {
+    id: "c-demo2",
+    name: "CSE-A Y3 (Tue)",
+    teacherEmail: "teacher02",
+    dayOfWeek: 1,
+    startTime: "10:00",
+    endTime: "11:00",
+    studentFrom: 14,
+    studentTo: 26,
+  },
+  {
+    id: "c-demo3",
+    name: "CSE-B Y3 (Wed)",
+    teacherEmail: "teacher03",
+    dayOfWeek: 2,
+    startTime: "11:00",
+    endTime: "12:00",
+    studentFrom: 27,
+    studentTo: 38,
+  },
+  {
+    id: "c-demo4",
+    name: "CSE-B Y3 (Thu)",
+    teacherEmail: "teacher04",
+    dayOfWeek: 3,
+    startTime: "14:00",
+    endTime: "15:00",
+    studentFrom: 39,
+    studentTo: 50,
+  },
 ];
 
 function padStudentNum(n) {
@@ -364,11 +534,15 @@ function seedDemoData(db, { replace = false } = {}) {
       ownerTeacherId: teacher ? teacher.id : null,
     });
     const slotId = "slot-demo" + (idx + 1);
+    const label = formatSlotLabel(spec.dayOfWeek, spec.startTime, spec.endTime);
     db.slots.push({
       id: slotId,
       classId: spec.id,
       teacherId: teacher ? teacher.id : null,
-      label: spec.label,
+      label,
+      dayOfWeek: spec.dayOfWeek ?? null,
+      startTime: spec.startTime ?? null,
+      endTime: spec.endTime ?? null,
     });
     for (let n = spec.studentFrom; n <= spec.studentTo; n++) {
       const st = studentByNum(n);
@@ -415,13 +589,78 @@ function updateClassGeo(classId, { geoLat, geoLng, geoRadiusMeters }) {
   setDB(db);
   return c;
 }
-function createSlot(classId, teacherId, label) {
+function createSlot(classId, teacherId, scheduleOrLabel) {
   const db = getDB();
-  const s = { id: uid("slot"), classId, teacherId, label };
+  let fields;
+  if (typeof scheduleOrLabel === "string") {
+    fields = {
+      label: scheduleOrLabel,
+      dayOfWeek: null,
+      startTime: null,
+      endTime: null,
+    };
+  } else {
+    const { dayOfWeek, startTime, endTime } = scheduleOrLabel;
+    fields = {
+      dayOfWeek,
+      startTime,
+      endTime,
+      label: formatSlotLabel(dayOfWeek, startTime, endTime),
+    };
+  }
+  const s = { id: uid("slot"), classId, teacherId, ...fields };
   db.slots.push(s);
   setDB(db);
   notifyUpdate();
   return s;
+}
+
+function createClassWithSchedule(opts) {
+  const name = (opts.name || "").trim();
+  if (!name) throw new Error("Class name is required");
+  if (!opts.teacherId) throw new Error("Teacher is required");
+  if (opts.dayOfWeek == null || opts.dayOfWeek === "")
+    throw new Error("Day of week is required");
+  if (!opts.startTime || !opts.endTime)
+    throw new Error("Start and end time are required");
+  const start = parseTimeToMinutes(opts.startTime);
+  const end = parseTimeToMinutes(opts.endTime);
+  if (start == null || end == null || end <= start)
+    throw new Error("End time must be after start time");
+
+  const db = getDB();
+  const c = {
+    id: uid("c"),
+    name,
+    geoLat: opts.geoLat ?? null,
+    geoLng: opts.geoLng ?? null,
+    geoRadiusMeters: opts.geoRadiusMeters ?? 150,
+    ownerTeacherId: opts.teacherId,
+  };
+  db.classes.push(c);
+  const slot = {
+    id: uid("slot"),
+    classId: c.id,
+    teacherId: opts.teacherId,
+    dayOfWeek: Number(opts.dayOfWeek),
+    startTime: opts.startTime,
+    endTime: opts.endTime,
+    label: formatSlotLabel(Number(opts.dayOfWeek), opts.startTime, opts.endTime),
+  };
+  db.slots.push(slot);
+  const studentIds = opts.studentIds || [];
+  studentIds.forEach((studentId) => {
+    if (
+      !db.slotEnrollments.find(
+        (e) => e.slotId === slot.id && e.studentId === studentId
+      )
+    ) {
+      db.slotEnrollments.push({ slotId: slot.id, studentId });
+    }
+  });
+  setDB(db);
+  notifyUpdate();
+  return { class: c, slot };
 }
 function getClassById(id) {
   return getDB().classes.find((c) => c.id === id);
@@ -468,10 +707,13 @@ function getEnrolledStudents(slotId) {
 }
 
 // Sessions
-function startSessionForToday(slotId) {
+async function startSessionForToday(slotId) {
   const db = getDB();
   const slot = db.slots.find((s) => s.id === slotId);
   if (!slot) throw new Error("Slot not found");
+  const windowCheck = isWithinSlotTimeWindow(slot);
+  if (!windowCheck.ok) throw new Error(windowCheck.message);
+
   db.sessions.forEach((s) => {
     if (s.slotId === slotId && s.date === todayISO() && s.active) s.active = false;
   });
@@ -489,8 +731,9 @@ function startSessionForToday(slotId) {
     submittedBy: null,
   };
   db.sessions.push(sess);
-  setDB(db);
+  setDBLocal(db);
   notifyUpdate();
+  await pushLiveToServer(db);
   return sess;
 }
 function endSession(sessionId) {

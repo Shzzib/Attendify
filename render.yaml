@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: attendify-sync
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: CORS_ORIGIN
+        value: "*"

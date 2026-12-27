@@ -39,7 +39,34 @@
   </div>
 
   <div class="card">
-    <h2>Create class (with geofence)</h2>
+    <h2>Create class with schedule</h2>
+    <p class="notice">Creates the class, one hour slot (day + time), assigns the teacher, and enrolls students. Teachers and enrolled students see the slot after sync (same browser immediately; phones via sync API).</p>
+    <div class="row">
+      <div class="col"><label>Class name</label><input id="wizClassName"></div>
+      <div class="col"><label>Radius (m)</label><input id="wizClassRadius" type="number" value="150"></div>
+    </div>
+    <p class="notice" id="wizGeoStatus">Location: not set</p>
+    <button type="button" id="wizUseLoc" class="secondary">Use my location for geofence</button>
+    <div class="row" style="margin-top:12px;">
+      <div class="col"><label>Day</label><select id="wizDay"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+      <div class="col"><label>Start</label><input id="wizStart" type="time" value="09:00"></div>
+      <div class="col"><label>End</label><input id="wizEnd" type="time" value="10:00"></div>
+      <div class="col"><label>Teacher</label><select id="wizTeacher"></select></div>
+    </div>
+    <div style="margin-top:12px;">
+      <label>Enroll students (hold Ctrl/Cmd to select multiple)</label>
+      <select id="wizStudents" multiple size="6" style="width:100%;margin-top:4px;"></select>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="wizSelectAllStudents" class="secondary">Select all students</button>
+        <button type="button" id="wizClearStudents" class="secondary">Clear selection</button>
+      </div>
+    </div>
+    <div style="margin-top:12px;"><button type="button" id="createClassWizardBtn">Create class + slot + enrollments</button></div>
+    <p id="wizMsg" class="notice"></p>
+  </div>
+
+  <div class="card">
+    <h2>Advanced: class or slot only</h2>
     <div class="row">
       <div class="col"><label>Class name</label><input id="className"></div>
       <div class="col"><label>Radius (m)</label><input id="classRadius" type="number" value="150"></div>
@@ -47,16 +74,15 @@
     <p class="notice" id="classGeoStatus">Location: not set</p>
     <div style="margin-top:8px;display:flex;gap:8px;">
       <button type="button" id="classUseLoc" class="secondary">Use my location</button>
-      <button type="button" id="createClassBtn">Create class</button>
+      <button type="button" id="createClassBtn">Create class only</button>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>Create hour slot &amp; assign teacher</h2>
+    <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
     <div class="row">
       <div class="col"><label>Class</label><select id="slotClass"></select></div>
       <div class="col"><label>Teacher</label><select id="slotTeacher"></select></div>
-      <div class="col"><label>Hour (label)</label><input id="slotLabel" placeholder="e.g., 09:00–10:00"></div>
+      <div class="col"><label>Day</label><select id="slotDay"><option value="">Any day</option><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+      <div class="col"><label>Start</label><input id="slotStart" type="time"></div>
+      <div class="col"><label>End</label><input id="slotEnd" type="time"></div>
     </div>
     <div style="margin-top:12px;"><button type="button" id="createSlotBtn">Create slot</button></div>
   </div>
@@ -90,11 +116,13 @@
   </div>
 </div>
 <footer><small>Admin controls</small></footer>
+<script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script>
 requireRole('admin');
 const el = id => document.getElementById(id);
 let adminGeo = { lat: null, lng: null };
+let wizGeo = { lat: null, lng: null };
 
 el('classUseLoc').addEventListener('click', () => {
   navigator.geolocation.getCurrentPosition(
@@ -107,10 +135,26 @@ el('classUseLoc').addEventListener('click', () => {
   );
 });
 
+el('wizUseLoc').addEventListener('click', () => {
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      wizGeo.lat = pos.coords.latitude;
+      wizGeo.lng = pos.coords.longitude;
+      el('wizGeoStatus').textContent = `Location: ${wizGeo.lat.toFixed(5)}, ${wizGeo.lng.toFixed(5)}`;
+    },
+    () => { el('wizGeoStatus').textContent = 'Location denied.'; }
+  );
+});
+
 function refreshOptions(){
   const db = getDB();
+  const teachers = getUsersByRole('teacher');
+  const students = getUsersByRole('student');
+  const teacherOpts = teachers.map(t=>`<option value="${t.id}">${t.name} (${t.email})</option>`).join('');
   el('slotClass').innerHTML = db.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
-  el('slotTeacher').innerHTML = getUsersByRole('teacher').map(t=>`<option value="${t.id}">${t.name} (${t.email})</option>`).join('');
+  el('slotTeacher').innerHTML = teacherOpts;
+  el('wizTeacher').innerHTML = teacherOpts;
+  el('wizStudents').innerHTML = students.map(s=>`<option value="${s.id}">${s.name} (${s.email})</option>`).join('');
   el('enrollSlot').innerHTML = db.slots.map(s=>{const c=getClassById(s.classId); const t=getUserById(s.teacherId); return `<option value="${s.id}">${c?c.name:''} • ${s.label} • ${t?t.name:''}</option>`}).join('');
   el('reportSlot').innerHTML = el('enrollSlot').innerHTML;
   el('enrollStudent').innerHTML = getUsersByRole('student').map(s=>`<option value="${s.id}">${s.name} (${s.email})</option>`).join('');
@@ -150,7 +194,53 @@ el('createUserBtn').addEventListener('click', ()=>{
 el('createClassBtn').addEventListener('click', ()=>{ const name = el('className').value.trim(); if(!name) return;
   createClass(name, { geoLat: adminGeo.lat, geoLng: adminGeo.lng, geoRadiusMeters: parseInt(el('classRadius').value,10)||150 });
   refreshOptions(); });
-el('createSlotBtn').addEventListener('click', ()=>{ const classId = el('slotClass').value; const teacherId = el('slotTeacher').value; const label = el('slotLabel').value.trim(); if(!classId||!teacherId||!label) return; createSlot(classId,teacherId,label); refreshOptions(); });
+
+el('wizSelectAllStudents').addEventListener('click', () => {
+  Array.from(el('wizStudents').options).forEach(o => { o.selected = true; });
+});
+el('wizClearStudents').addEventListener('click', () => {
+  Array.from(el('wizStudents').options).forEach(o => { o.selected = false; });
+});
+
+el('createClassWizardBtn').addEventListener('click', () => {
+  const studentIds = Array.from(el('wizStudents').selectedOptions).map(o => o.value);
+  try {
+    const r = createClassWithSchedule({
+      name: el('wizClassName').value.trim(),
+      geoLat: wizGeo.lat,
+      geoLng: wizGeo.lng,
+      geoRadiusMeters: parseInt(el('wizClassRadius').value, 10) || 150,
+      teacherId: el('wizTeacher').value,
+      dayOfWeek: el('wizDay').value,
+      startTime: el('wizStart').value,
+      endTime: el('wizEnd').value,
+      studentIds,
+    });
+    el('wizMsg').textContent = `Created "${r.class.name}" with slot ${r.slot.label}` +
+      (studentIds.length ? ` — ${studentIds.length} student(s) enrolled.` : ' — no students enrolled.');
+    refreshOptions();
+  } catch (e) {
+    el('wizMsg').textContent = e.message;
+  }
+});
+
+el('createSlotBtn').addEventListener('click', ()=>{
+  const classId = el('slotClass').value;
+  const teacherId = el('slotTeacher').value;
+  const day = el('slotDay').value;
+  const startTime = el('slotStart').value;
+  const endTime = el('slotEnd').value;
+  if(!classId||!teacherId) return;
+  if (day !== '' && startTime && endTime) {
+    createSlot(classId, teacherId, { dayOfWeek: Number(day), startTime, endTime });
+  } else if (startTime && endTime && day === '') {
+    createSlot(classId, teacherId, `${startTime}–${endTime}`);
+  } else {
+    el('adminMsg').textContent = 'Pick day + start + end, or start + end for label-only slot.';
+    return;
+  }
+  refreshOptions();
+});
 el('enrollBtn').addEventListener('click', ()=>{ const slotId = el('enrollSlot').value; const studentId = el('enrollStudent').value; if(!slotId||!studentId) return; enrollStudentToSlot(slotId,studentId); alert('Enrolled!'); refreshOptions(); });
 
 function reportStatus(rec) {

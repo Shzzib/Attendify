@@ -26,6 +26,7 @@
 
   <div id="studentMain">
   <div class="card"><h2>Your hour slots</h2>
+    <p id="syncStatus" class="notice" aria-live="polite"></p>
     <table><thead><tr><th>Class</th><th>Hour</th></tr></thead><tbody id="slotsTbody"></tbody></table>
   </div>
 
@@ -62,6 +63,7 @@
   </div>
 </div>
 <footer><small>Scan teacher QR, verify face, then attendance is recorded or sent for teacher review.</small></footer>
+<script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script src="https://unpkg.com/html5-qrcode"></script>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
@@ -318,9 +320,32 @@ document.getElementById('takeVerifyPhoto').addEventListener('click', async () =>
   }
 });
 
+function updateSyncStatus() {
+  const ok = getSyncStatus();
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+  if (ok === true) el.textContent = 'Sync: connected.';
+  else if (ok === false) {
+    el.textContent = 'Sync: offline — teacher sessions will not reach this device until sync is configured.';
+  } else el.textContent = '';
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'attendify_last_update') {
+    renderSlots();
+    renderAttendance();
+  }
+});
+
+setInterval(() => {
+  updateSyncStatus();
+  renderSlots();
+}, 2500);
+
 if (!studentNeedsFaceEnrollment(user)) {
   renderSlots();
   renderAttendance();
+  updateSyncStatus();
 }
 </script>
 </body>

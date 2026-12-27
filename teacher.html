@@ -13,6 +13,7 @@
 
   <div class="card"><h2>Your hour slots</h2>
     <p class="notice">Classes and rosters are assigned by admin. Select a slot, start a session, then submit attendance when done.</p>
+    <p id="syncStatus" class="notice" aria-live="polite"></p>
     <div id="slotsList"></div>
   </div>
 
@@ -40,6 +41,7 @@
   </div>
 </div>
 <footer><small>QR refreshes every 10 seconds. Share session code with class. Submit when done.</small></footer>
+<script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
@@ -62,12 +64,17 @@ function renderSlots() {
   }
   slots.forEach(s => {
     const c = getClassById(s.classId);
+    const windowCheck = isWithinSlotTimeWindow(s);
+    const hint = slotStartWindowHint(s);
     const div = document.createElement('div');
     div.className = 'card inner-card';
+    const startDisabled = !windowCheck.ok;
     div.innerHTML = `<h3>${c?c.name:''} • <span class="badge">${s.label}</span></h3>
+      ${hint ? `<p class="notice">${hint}</p>` : ''}
+      ${startDisabled ? `<p class="notice" style="color:var(--danger)">${windowCheck.message}</p>` : ''}
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
         <button type="button" data-select="${s.id}">Select</button>
-        <button type="button" class="secondary" data-start="${s.id}">Start session + QR</button>
+        <button type="button" class="secondary" data-start="${s.id}" ${startDisabled ? 'disabled' : ''}>Start session + QR</button>
       </div>`;
     root.appendChild(div);
   });
@@ -93,11 +100,16 @@ function selectSlot(id) {
   renderAttendance();
 }
 
-function startSession(slotId) {
+async function startSession(slotId) {
   selectedSlot = slotId;
-  activeSession = startSessionForToday(slotId);
-  updateSessionUI();
-  renderAttendance();
+  try {
+    activeSession = await startSessionForToday(slotId);
+    updateSessionUI();
+    renderAttendance();
+  } catch (e) {
+    alert(e.message);
+    renderSlots();
+  }
 }
 
 async function refreshQR() {
@@ -249,8 +261,19 @@ document.getElementById('reopenSession').addEventListener('click', () => {
   renderAttendance();
 });
 
+function updateSyncStatus() {
+  const ok = getSyncStatus();
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+  if (ok === true) el.textContent = 'Sync: connected (sessions shared with phones).';
+  else if (ok === false) {
+    el.textContent = 'Sync: offline — run npm start locally or set ATTENDIFY_SYNC_BASE in sync-config.js (see README).';
+  } else el.textContent = '';
+}
+
 window.addEventListener('storage', (e) => {
   if (e.key === 'attendify_last_update') {
+    renderSlots();
     if (selectedSlot) {
       activeSession = getActiveSessionForToday(selectedSlot) || getDB().sessions.find(
         s => s.slotId === selectedSlot && s.date === todayISO() && s.submitted
@@ -262,6 +285,8 @@ window.addEventListener('storage', (e) => {
 });
 
 setInterval(() => {
+  renderSlots();
+  updateSyncStatus();
   if (selectedSlot) {
     const live = getActiveSessionForToday(selectedSlot);
     if (live) activeSession = live;
@@ -270,6 +295,7 @@ setInterval(() => {
 }, 2500);
 
 renderSlots();
+updateSyncStatus();
 </script>
 </body>
 </html>

@@ -17,6 +17,7 @@
     <p id="msg" class="notice" style="color:var(--danger)"></p>
   </div>
 </div>
+<script src="sync-config.js"></script>
 <script src="app.js"></script>
 <script>
 document.getElementById('loginForm').addEventListener('submit',(e)=>{e.preventDefault(); const id=document.getElementById('email').value.trim(); const pass=document.getElementById('password').value; const user = login(id, pass); if(!user){ document.getElementById('msg').textContent='Invalid credentials'; return; } if(user.role==='admin') location.href='admin.html'; else if(user.role==='teacher') location.href='teacher.html'; else location.href='student.html'; });

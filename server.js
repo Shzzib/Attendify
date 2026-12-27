@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Serves static Attendify files + shared sessions/attendance for phone ↔ laptop sync.
+ * Serves static Attendify files + shared catalog/sessions/attendance for phone ↔ laptop sync.
  */
 const http = require("http");
 const fs = require("fs");
@@ -9,6 +9,7 @@ const path = require("path");
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = __dirname;
 const LIVE_FILE = path.join(ROOT, "attendify_live.json");
+const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -20,17 +21,31 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
+function emptyLive() {
+  return {
+    classes: [],
+    slots: [],
+    slotEnrollments: [],
+    sessions: [],
+    attendance: [],
+    updatedAt: 0,
+  };
+}
+
 function readLive() {
   try {
     const raw = fs.readFileSync(LIVE_FILE, "utf8");
     const o = JSON.parse(raw);
     return {
+      classes: Array.isArray(o.classes) ? o.classes : [],
+      slots: Array.isArray(o.slots) ? o.slots : [],
+      slotEnrollments: Array.isArray(o.slotEnrollments) ? o.slotEnrollments : [],
       sessions: Array.isArray(o.sessions) ? o.sessions : [],
       attendance: Array.isArray(o.attendance) ? o.attendance : [],
       updatedAt: o.updatedAt || 0,
     };
   } catch {
-    return { sessions: [], attendance: [], updatedAt: 0 };
+    return emptyLive();
   }
 }
 
@@ -45,16 +60,40 @@ function attnKey(a) {
   return `${a.studentId}|${a.sessionId}`;
 }
 
+function enrollKey(e) {
+  return `${e.slotId}|${e.studentId}`;
+}
+
 function mergeLive(prev, incoming) {
+  const classMap = new Map((prev.classes || []).map((c) => [c.id, c]));
+  for (const c of incoming.classes || []) {
+    if (c && c.id) classMap.set(c.id, c);
+  }
+
+  const slotMap = new Map((prev.slots || []).map((s) => [s.id, s]));
+  for (const s of incoming.slots || []) {
+    if (s && s.id) slotMap.set(s.id, s);
+  }
+
+  const enrollMap = new Map((prev.slotEnrollments || []).map((e) => [enrollKey(e), e]));
+  for (const e of incoming.slotEnrollments || []) {
+    if (e && e.slotId && e.studentId) enrollMap.set(enrollKey(e), e);
+  }
+
   const sessionMap = new Map(prev.sessions.map((s) => [s.id, s]));
   for (const s of incoming.sessions || []) {
     if (s && s.id) sessionMap.set(s.id, s);
   }
+
   const attMap = new Map(prev.attendance.map((a) => [attnKey(a), a]));
   for (const a of incoming.attendance || []) {
     if (a && a.studentId && a.sessionId) attMap.set(attnKey(a), a);
   }
+
   return {
+    classes: [...classMap.values()],
+    slots: [...slotMap.values()],
+    slotEnrollments: [...enrollMap.values()],
     sessions: [...sessionMap.values()],
     attendance: [...attMap.values()],
   };
@@ -69,8 +108,15 @@ function readBody(req) {
   });
 }
 
+function setCors(res) {
+  res.setHeader("Access-Control-Allow-Origin", CORS_ORIGIN);
+  res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);
+  setCors(res);
   res.writeHead(code, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -101,6 +147,12 @@ function serveStatic(req, res) {
 
 const server = http.createServer(async (req, res) => {
   if (req.url.startsWith("/api/demo-sync")) {
+    if (req.method === "OPTIONS") {
+      setCors(res);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.method === "GET") {
       return sendJson(res, 200, readLive());
     }
