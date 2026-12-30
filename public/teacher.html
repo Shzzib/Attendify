@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Teacher · Attendify</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<aside class="app-side">
+  <div class="app-top">
+    <div class="brand">Attendify</div>
+    <div class="side-role">Teacher</div>
+    <button type="button" class="cmd-trigger" data-cmdk aria-label="Quick search"><i data-i="search"></i><span class="lbl">Search</span><kbd>⌘K</kbd></button>
+    <div class="side-foot"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false"></button><button type="button" class="logout" onclick="logout()" aria-label="Log out"><i data-i="logout"></i><span class="lbl">Log out</span></button></div>
+  </div>
+  <nav class="side-nav " aria-label="Teacher navigation"><button type="button" class="is-active" data-go="teacherDashboard" data-icon="grid" ><i data-i="grid"></i><span>Overview</span></button><button type="button" data-go="secTimetable" data-icon="calendar" ><i data-i="calendar"></i><span>Timetable</span></button><button type="button" data-go="secSession" data-icon="qr" ><i data-i="qr"></i><span>Session</span></button><button type="button" data-go="secRoster" data-icon="users" ><i data-i="users"></i><span>Roster</span></button></nav>
+</aside>
+<main class="app-main"><div class="container">
+  <div class="card profile" id="profileBox" data-reveal></div>
+  <section id="teacherDashboard"></section>
+
+  <div class="workspace" id="workspace">
+    <section class="card" id="secTimetable">
+      <div class="section-head"><div><p class="eyebrow">Schedule</p><h2>Timetable</h2><p class="notice">Start a session while a period is live. A Cover badge means someone else is teaching that day.</p></div></div>
+      <div class="tt-controls">
+        <select id="timetableView" class="hidden" aria-hidden="true"><option value="today" selected>Today</option><option value="week">Weekly</option><option value="date">Pick a date</option></select>
+        <div class="seg" id="viewSeg"><button type="button" class="is-active" data-v="today">Today</button><button type="button" data-v="week">This week</button><button type="button" data-v="date">Pick a date</button></div>
+        <div class="cluster hidden" id="weekNavWrap"><button type="button" id="weekPrev" class="secondary btn-sm" aria-label="Previous week"><i data-i="left"></i></button><span id="weekLabel"></span><button type="button" id="weekNext" class="secondary btn-sm" aria-label="Next week"><i data-i="right"></i></button></div>
+        <div class="hidden" id="datePickWrap"><input id="timetableDate" type="date" aria-label="Date"></div>
+      </div>
+      <ol class="timeline" id="timetableBody"></ol>
+    </section>
+
+    <section class="card card--session" id="secSession">
+      <div class="session-top"><h2>Session</h2><span id="sessionBadge"></span><button type="button" id="projectBtn" class="secondary btn-sm"><i data-i="expand"></i><span>Present</span></button></div>
+      <div id="sessionInfo" class="notice">Select or start a class from the timetable.</div>
+      <div class="qr-stage" id="qrStage"><i></i><i></i><i></i><i></i><div class="qr-idle"><i data-i="qr"></i></div><div id="qrcode"></div></div>
+      <div class="qr-timer"><svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16"/><circle class="fill" id="qrRing" cx="20" cy="20" r="16" pathLength="100"/></svg><div id="qrCountdown" class="notice"></div></div>
+      <div id="sessionCodeBox" class="session-code hidden"></div>
+      <div class="session-actions"><button type="button" id="submitAttendance"><i data-i="check"></i>Submit attendance</button><button type="button" id="endSession" class="danger">End session</button></div>
+      <p class="notice session-foot">Both actions close the session and mark anyone unmarked as absent.</p>
+    </section>
+  </div>
+
+  <section class="card" id="secRoster">
+    <div class="section-head"><div><p class="eyebrow">Today</p><h2 id="rosterTitle">Roster</h2></div></div>
+    <div id="rosterSummary" class="roster-sum"></div>
+    <div id="rosterTools" class="roster-tools hidden">
+      <div class="seg" id="rosterSeg"><button type="button" class="is-active" data-f="all">All</button><button type="button" data-f="present">Present</button><button type="button" data-f="absent">Absent</button><button type="button" data-f="pending">Pending</button><button type="button" data-f="none">Unmarked</button></div>
+      <input id="rosterSearch" type="search" placeholder="Find a student…" aria-label="Find a student">
+    </div>
+    <div class="table-wrap hidden" id="rosterWrap"><table class="data-table">
+      <thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Time</th><th>Photo</th><th>Mark</th></tr></thead>
+      <tbody id="attn"></tbody>
+    </table></div>
+  </section>
+</div>
+<footer><small>Sessions can start only inside their scheduled window. The QR refreshes every 10 seconds.</small></footer></main>
+<script src="js/sync-config.js"></script>
+<script src="js/app.js?v=3"></script>
+<script src="js/motion.js"></script>
+<script src="js/dashboard.js?v=3"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+if (!requireRole('teacher')) throw new Error('Sign in required');
+wireThemeToggle();
+const user = currentUser();
+const UI = AttendifyUI, esc = UI.esc, $ = (id) => document.getElementById(id);
+
+function syncStatusHtml() {
+  const ok = getSyncStatus();
+  if (ok === true) return '<p class="sync-pill sync-pill--ok">Sync connected</p>';
+  if (ok === false) return '<p class="sync-pill sync-pill--warn">Sync offline</p>';
+  return '';
+}
+
+function refreshProfileBox() {
+  const homerooms = getHomeroomClassesForTeacher(user.id).map((c) => c.name);
+  UI.renderUserHero($('profileBox'), user, {
+    role: 'teacher',
+    metaLines: [`<strong>Subject</strong> ${esc(user.subject || '—')}`, `<strong>Class teacher of</strong> ${esc(homerooms.join(', ') || '—')}`],
+    syncHtml: syncStatusHtml(),
+  });
+}
+
+function timeRangeLabel(slot) {
+  const s = normalizeSlot(slot);
+  if (s.startTime && s.endTime) return `${s.startTime} – ${s.endTime}`;
+  return s.label || '—';
+}
+const className = (id) => { const c = getClassById(id); return c ? c.name : ''; };
+
+function renderTeacherDashboard() {
+  const dash = getTeacherDashboard(user.id);
+  const rate = dash.attendanceRate != null ? `${dash.attendanceRate}%` : '—';
+  let spot;
+  if (dash.todayHighlight) {
+    const e = dash.todayHighlight, s = normalizeSlot(e.slot);
+    const live = getTimetableRowStatus(e.slot, todayISO()) === 'live';
+    const act = getTeacherStartAction(user.id, e.slot, todayISO());
+    const btn = act.type === 'start' ? `<button type="button" data-start="${esc(s.id)}">${UI.icon('play')}Start session</button>`
+      : act.type === 'resume' ? `<button type="button" data-resume="${esc(s.id)}">${UI.icon('qr')}Open session</button>` : '';
+    spot = `<div class="spot"><div><p class="eyebrow">${live ? '<span class="live-dot"></span>Live now' : 'Up next'} ${e.cover === 'covering' ? '<span class="badge">Covering</span>' : ''}</p>
+      <h3>${esc(className(s.classId))}</h3><p>${esc(timeRangeLabel(s))} · ${getEnrolledStudentIds(s.id).length} students</p></div>
+      <div class="cluster" style="gap:22px">${live ? UI.countdown(s.endTime, 'left in period') : UI.countdown(s.startTime, 'until it starts')}${btn}</div></div>`;
+  } else {
+    const hol = getIndiaNationalHoliday(todayISO());
+    spot = `<div class="spot spot--calm"><div><p class="eyebrow">Today</p><h3>${hol ? esc(hol) : dash.todayEntries.length ? "That's a wrap for today" : 'No classes today'}</h3><p>${hol ? 'Holiday. No classes are held.' : 'Take a look at the rest of your week.'}</p></div><button type="button" data-goweek>${UI.icon('calendar')}View week</button></div>`;
+  }
+  const db = readDB();
+  const today = dateISOToSlotDay(todayISO());
+  const load = TIMETABLE_DAYS.map((d) => { const n = dash.slots.filter((s) => normalizeSlot(s).dayOfWeek === d).length; return { label: DAY_SHORT[d], value: n, tip: n + (n === 1 ? ' period' : ' periods'), today: d === today }; });
+  const recent = dash.recentSessions.slice(0, 5).map((sess) => {
+    const recs = db.attendance.filter((a) => a.sessionId === sess.id);
+    const p = recs.filter((a) => isPresentStatus(a.status)).length;
+    return `<li><span><strong>${esc(className(sess.classId))}</strong> <span class="text-muted">· ${esc(formatDateShort(sess.date))}</span></span><span class="badge badge-present">${p}/${recs.length} present</span></li>`;
+  }).join('');
+  UI.render($('teacherDashboard'),
+    `<div class="dash-grid">${spot}</div>` +
+    UI.statCardsHtml([
+      { label: 'Classes', value: dash.classCount },
+      { label: 'Periods', value: dash.slotCount },
+      { label: 'Students', value: dash.studentCount, action: 'students', panelId: 'myStudentsPanel' },
+      { label: 'Attendance rate', value: rate },
+      { label: 'Sessions this month', value: dash.sessionsThisMonth },
+    ]) +
+    `<div id="myStudentsPanel" class="hidden dash-panel" style="margin-bottom:20px"><h3>${UI.icon('users')}Your students</h3>${UI.teacherStudentsTableHtml(getTeacherStudents(user.id))}</div>
+    <div class="dash-grid dash-grid--2">
+      <div class="dash-panel"><h3>${UI.icon('chart')}Weekly teaching load</h3>${UI.bars(load)}</div>
+      <div class="dash-panel"><h3>${UI.icon('history')}Recent sessions</h3>${recent ? `<ul class="dash-list">${recent}</ul>` : UI.empty('history', 'No sessions yet', 'Submitted sessions will show up here.')}</div>
+    </div>`);
+}
+
+let selectedSlot = null, activeSession = null, qrTimer = null, qrCountdownTimer = null, weekOffset = 0, shownEpoch = null;
+const viewEl = $('timetableView'), dateInput = $('timetableDate');
+dateInput.value = todayISO();
+
+function statusLabel(status) {
+  const map = {
+    live: '<span class="badge badge-present badge-live">Live</span>',
+    locked: '<span class="badge">Ended</span>',
+    upcoming: '<span class="badge badge-pending">Upcoming</span>',
+    missed: '<span class="badge badge-absent">Missed</span>',
+    scheduled: '<span class="badge">Scheduled</span>',
+    holiday: '<span class="badge badge-pending">Holiday</span>',
+  };
+  return map[status] || '<span class="badge">—</span>';
+}
+
+function buildTimetableRows() {
+  const view = viewEl.value;
+  if (view === 'today') return getTeacherTimetableEntries(user.id, todayISO());
+  if (view === 'week') return getWeekDates(weekOffset).flatMap((d) => getTeacherTimetableEntries(user.id, d));
+  return getTeacherTimetableEntries(user.id, dateInput.value || todayISO());
+}
+
+function renderTimetable() {
+  const view = viewEl.value;
+  $('weekNavWrap').classList.toggle('hidden', view !== 'week');
+  $('datePickWrap').classList.toggle('hidden', view !== 'date');
+  $('viewSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b.dataset.v === view));
+  if (view === 'week') $('weekLabel').textContent = 'Week of ' + formatDateShort(getWeekDates(weekOffset)[0]);
+  const rows = buildTimetableRows();
+  let html = '', lastDay = '';
+  rows.forEach(({ slot, dateISO, cover }) => {
+    const s = normalizeSlot(slot), status = getTimetableRowStatus(slot, dateISO);
+    const act = getTeacherStartAction(user.id, slot, dateISO);
+    const isToday = dateISO === todayISO(), sel = selectedSlot === slot.id && isToday;
+    if (view === 'week' && lastDay !== dateISO) { html += `<li class="tl-day">${esc(formatDateShort(dateISO))}${isToday ? ' · Today' : ''}</li>`; lastDay = dateISO; }
+    let coverHint = '';
+    if (cover === 'covering') coverHint = ' <span class="badge badge-pending">Covering</span>';
+    else if (cover === 'covered') {
+      const sub = getSubstituteForSlotDate(slot.id, dateISO), t = sub ? getUserById(sub.teacherId) : null;
+      coverHint = ` <span class="badge">Cover: ${esc(t ? t.name : 'yes')}</span>`;
+    }
+    let actions = statusLabel(status) + `<button type="button" class="secondary btn-sm" data-select="${esc(slot.id)}">${sel ? 'Selected' : 'Select'}</button>`;
+    let hint = '';
+    if (act.type === 'start') actions += `<button type="button" class="btn-sm" data-start="${esc(slot.id)}">Start</button>`;
+    else if (act.type === 'resume') actions += `<button type="button" class="btn-sm" data-resume="${esc(slot.id)}">Open session</button>`;
+    else if (isToday && status !== 'upcoming') hint = `<span class="start-action-hint">${esc(act.reason || 'Cannot start now.')}</span>`;
+    const cls = [status === 'live' ? 'is-live' : '', status === 'missed' || status === 'locked' ? 'is-past' : '', sel ? 'is-selected' : ''].join(' ');
+    const ph = UI.slotPhase(s.startTime, s.endTime);
+    html += `<li class="tl-item ${cls}" style="--h:${UI.hue(slot.classId)}" data-pick="${esc(slot.id)}">
+      <div class="tl-time">${esc(s.startTime || s.label || '—')}<small>${esc(s.endTime || '')}</small></div>
+      <div class="tl-main"><strong>${esc(className(slot.classId))}${coverHint}</strong><span class="sub">${esc(slotDisplaySubject(slot))}</span>${hint}</div>
+      <div class="tl-actions">${actions}</div>${status === 'live' && ph.phase === 'now' ? `<span class="tl-progress" style="--w:${ph.pct}%"></span>` : ''}</li>`;
+  });
+  FX.patch($('timetableBody'), html || `<li>${UI.empty('coffee', 'Nothing scheduled', 'No classes for this view.')}</li>`);
+}
+
+function setView(v) { viewEl.value = v; renderTimetable(); FX.enter($('timetableBody')); }
+function focusEl(id) { $(id).scrollIntoView({ behavior: FX.reduced ? 'auto' : 'smooth', block: 'start' }); }
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-start],[data-resume],[data-select],[data-goweek],[data-pick]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.start) startSession(d.start);
+  else if (d.resume) resumeSession(d.resume);
+  else if ('goweek' in d) { setView('week'); focusEl('secTimetable'); }
+  else selectSlot(d.select || d.pick, !!d.select);
+});
+
+const findSession = (id) => getActiveSessionForToday(id) || readDB().sessions.find((s) => s.slotId === id && s.date === todayISO() && s.submitted);
+function afterPick(scroll) {
+  renderTimetable(); updateSessionUI(); renderAttendance(); FX.enter($('attn'));
+  if (scroll) focusEl(activeSession && activeSession.active ? 'secSession' : 'secRoster');
+}
+function resumeSession(slotId) { selectedSlot = slotId; activeSession = getActiveSessionForToday(slotId); afterPick(true); }
+function selectSlot(id, scroll) { selectedSlot = id; activeSession = findSession(id); afterPick(scroll); }
+function clearQrTimers() { clearInterval(qrTimer); clearInterval(qrCountdownTimer); qrTimer = qrCountdownTimer = null; }
+
+let starting = false;
+async function startSession(slotId) {
+  if (starting) return;
+  starting = true; selectedSlot = slotId;
+  try {
+    activeSession = await startSessionForToday(slotId, user.id);
+    afterPick(true); renderTeacherDashboard();
+    FX.toast('Session started. Students can scan now.');
+  } catch (e) { FX.toast(e.message, 'error'); renderTimetable(); }
+  starting = false;
+}
+
+let lastLeft = 0;
+function tickCountdown() {
+  const msLeft = Math.max(0, (getQREpoch() + 1) * QR_WINDOW_MS - Date.now());
+  $('qrCountdown').textContent = 'New code in ' + Math.ceil(msLeft / 1000) + 's';
+  const ring = $('qrRing');
+  ring.classList.toggle('reset', msLeft > lastLeft);
+  lastLeft = msLeft;
+  ring.style.setProperty('--off', 100 - (msLeft / QR_WINDOW_MS) * 100);
+  if (shownEpoch !== getQREpoch()) refreshQR();
+}
+
+async function refreshQR() {
+  if (!activeSession || !activeSession.active) return;
+  activeSession = getSessionById(activeSession.id);
+  if (!activeSession || !activeSession.active) return;
+  const epoch = getQREpoch(), id = activeSession.id;
+  if (shownEpoch === epoch) return;
+  shownEpoch = epoch;
+  const payload = await buildQRPayload(activeSession);
+  if (!activeSession || activeSession.id !== id || !activeSession.active) return;
+  const qdiv = $('qrcode');
+  qdiv.innerHTML = '';
+  if (typeof QRCode === 'undefined') { FX.toast('QR library failed to load. Check your connection.', 'error'); return; }
+  new QRCode(qdiv, { text: payload, width: 480, height: 480, correctLevel: QRCode.CorrectLevel.M });
+  FX.replay($('qrStage'), 'tick', 650);
+}
+
+function setProjecting(on) {
+  $('secSession').classList.toggle('projecting', on);
+  $('projectBtn').querySelector('span').textContent = on ? 'Exit' : 'Present';
+  document.body.style.overflow = on ? 'hidden' : '';
+}
+$('projectBtn').onclick = () => setProjecting(!$('secSession').classList.contains('projecting'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.modal-backdrop')) setProjecting(false); });
+
+function updateSessionUI() {
+  clearQrTimers(); shownEpoch = null;
+  const info = $('sessionInfo'), codeBox = $('sessionCodeBox');
+  $('qrcode').innerHTML = ''; $('qrCountdown').textContent = '';
+  activeSession = selectedSlot ? findSession(selectedSlot) : null;
+  const live = !!(activeSession && activeSession.active && !activeSession.submitted);
+  $('secSession').classList.toggle('is-live', live);
+  $('workspace').classList.toggle('is-live', live);
+  if (!live) setProjecting(false);
+  codeBox.classList.toggle('hidden', !live);
+  $('submitAttendance').disabled = $('endSession').disabled = !live;
+  $('sessionBadge').innerHTML = activeSession && !live ? '<span class="badge">Closed</span>' : '';
+  if (activeSession) {
+    info.textContent = `${className(activeSession.classId)} · ${formatDateShort(activeSession.date)}`;
+    if (live) {
+      codeBox.innerHTML = '<strong>Session code · students enter once</strong><span class="code-digit">' + [...String(activeSession.sessionCode)].map((c, i) => `<b style="--i:${i}">${esc(c)}</b>`).join('') + '</span>';
+      tickCountdown();
+      qrCountdownTimer = setInterval(tickCountdown, 250);
+    }
+  } else if (selectedSlot) info.textContent = 'No active session. Start from the timetable when the status is Live.';
+  else info.textContent = 'Select or start a class from the timetable.';
+}
+
+let rosterFilter = 'all', prevMarks = {}, prevKey = '';
+const bucket = (st) => (!st ? 'none' : isPresentStatus(st) ? 'present' : isAbsentStatus(st) ? 'absent' : st === 'pending_review' ? 'pending' : 'none');
+
+function renderAttendance() {
+  const tbody = $('attn');
+  $('rosterTools').classList.toggle('hidden', !selectedSlot);
+  $('rosterWrap').classList.toggle('hidden', !selectedSlot);
+  if (!selectedSlot) { FX.patch($('rosterSummary'), UI.empty('users', 'No class selected', 'Pick a period from the timetable to see its roster.')); return; }
+  const slot = readDB().slots.find((s) => s.id === selectedSlot);
+  $('rosterTitle').textContent = 'Roster' + (slot ? ' · ' + className(slot.classId) : '');
+  const students = getEnrolledStudents(selectedSlot);
+  const recs = getAttendanceForSlotDate(selectedSlot, todayISO());
+  const session = activeSession, sessionId = session ? session.id : null;
+  const canEdit = session && session.active && !session.submitted;
+  const key = selectedSlot + '|' + sessionId;
+  if (key !== prevKey) { prevMarks = {}; prevKey = key; }
+  const counts = { present: 0, absent: 0, pending: 0, none: 0 };
+  const q = $('rosterSearch').value.trim().toLowerCase();
+  const changed = [];
+  let html = '';
+  students.forEach((s) => {
+    const rec = sessionId ? recs.find((a) => a.studentId === s.id && a.sessionId === sessionId) : recs.filter((a) => a.studentId === s.id).sort((a, b) => b.timestamp - a.timestamp)[0];
+    const b = bucket(rec && rec.status);
+    counts[b]++;
+    if (prevMarks[s.id] && prevMarks[s.id] !== b) {
+      changed.push(s.id);
+      if (rec && rec.verifiedBy === 'auto' && canEdit) FX.toast(`${s.name} ${b === 'present' ? 'checked in' : 'needs review'}`, b === 'present' ? 'success' : 'info');
+    }
+    prevMarks[s.id] = b;
+    if (rosterFilter !== 'all' && rosterFilter !== b) return;
+    if (q && !(s.name + ' ' + (s.roll || '')).toLowerCase().includes(q)) return;
+    const photo = rec && rec.verifyPhoto ? `<img src="${esc(rec.verifyPhoto)}" class="thumb" alt="Photo of ${esc(s.name)}">` : '<span class="text-muted">—</span>';
+    const actions = canEdit ? `<button type="button" class="ok btn-sm" data-present="${esc(s.id)}">Present</button> <button type="button" class="danger btn-sm" data-absent="${esc(s.id)}">Absent</button>` : '<span class="text-muted">—</span>';
+    html += `<tr data-sid="${esc(s.id)}"><td>${UI.who(s.name)}</td><td>${esc(s.roll || '')}</td><td>${UI.statusBadge(rec && rec.status)}</td><td>${rec ? new Date(rec.timestamp).toLocaleTimeString() : ''}</td><td>${photo}</td><td class="acts">${actions}</td></tr>`;
+  });
+  const total = students.length || 1;
+  const seg = (k, c) => `<i style="--w:${(counts[k] / total) * 100}%;--c:${c}"></i>`;
+  FX.patch($('rosterSummary'), `<div class="meter">${seg('present', 'var(--success)')}${seg('pending', 'var(--warning)')}${seg('absent', 'var(--danger)')}</div>` +
+    UI.legend([['Present', counts.present, 'var(--success)'], ['Pending', counts.pending, 'var(--warning)'], ['Absent', counts.absent, 'var(--danger)'], ['Unmarked', counts.none, 'var(--border-strong)']]));
+  if (FX.patch(tbody, html || '<tr><td colspan="6">No students match.</td></tr>')) {
+    tbody.querySelectorAll('tr[data-sid]').forEach((tr) => { if (changed.includes(tr.dataset.sid)) tr.classList.add('flash'); });
+  }
+}
+$('attn').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-present],[data-absent]');
+  if (!b || !activeSession) return;
+  try { teacherSetAttendance(b.dataset.present || b.dataset.absent, activeSession.id, !!b.dataset.present, user.id); }
+  catch (err) { FX.toast(err.message, 'error'); }
+  renderAttendance();
+});
+$('rosterSearch').addEventListener('input', renderAttendance);
+$('rosterSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  rosterFilter = b.dataset.f;
+  $('rosterSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('is-active', x === b));
+  renderAttendance();
+});
+
+async function closeSession(submit) {
+  if (!activeSession || activeSession.submitted) return;
+  const id = activeSession.id;
+  let msg = submit ? 'All unmarked students will be marked absent. This cannot be undone today.' : 'The QR will close and unmarked students will be marked absent. This cannot be undone today.';
+  if (submit) {
+    const pending = getEnrolledStudents(selectedSlot).filter((s) => { const r = getAttendanceRecord(s.id, id); return r && r.status === 'pending_review'; });
+    if (pending.length) msg = pending.length + ' student(s) still pending review. Submit anyway and mark unmarked as absent?';
+  }
+  const ok = await FX.confirm(msg, { title: submit ? 'Submit attendance?' : 'End this session?', ok: submit ? 'Submit' : 'End session', danger: !submit });
+  if (!ok) return;
+  try {
+    if (submit) finalizeSession(id, user.id, true); else endSession(id, user.id);
+    activeSession = getSessionById(id);
+    clearQrTimers(); updateSessionUI(); renderAttendance(); renderTimetable(); renderTeacherDashboard();
+    if (submit) FX.result({ title: 'Attendance submitted', message: 'The session is closed and the records are saved.' });
+    else FX.toast('Session ended.');
+  } catch (e) { FX.toast(e.message, 'error'); }
+}
+$('endSession').addEventListener('click', () => closeSession(false));
+$('submitAttendance').addEventListener('click', () => closeSession(true));
+
+$('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
+dateInput.addEventListener('change', () => { renderTimetable(); FX.enter($('timetableBody')); });
+const shiftWeek = (d) => { weekOffset += d; renderTimetable(); $('timetableBody').classList.remove('slide-l', 'slide-r'); FX.replay($('timetableBody'), d < 0 ? 'slide-l' : 'slide-r', 500); };
+$('weekPrev').onclick = () => shiftWeek(-1);
+$('weekNext').onclick = () => shiftWeek(1);
+
+/* Sidebar scroll spy */
+const navBtns = [...document.querySelectorAll('.side-nav button')];
+const setNav = (id) => navBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.go === id));
+let navLock = 0;
+navBtns.forEach((b) => b.addEventListener('click', () => {
+  navLock = Date.now() + 900; setNav(b.dataset.go);
+  if (b.dataset.go === 'teacherDashboard') scrollTo({ top: 0, behavior: FX.reduced ? 'auto' : 'smooth' }); else focusEl(b.dataset.go);
+}));
+addEventListener('scroll', () => {
+  if (Date.now() < navLock) return;
+  let cur = 'teacherDashboard';
+  const side = getComputedStyle($('workspace')).gridTemplateColumns.split(' ').length > 1;
+  ['secTimetable', 'secSession', 'secRoster'].forEach((id) => {
+    if (side && id === 'secSession') return;
+    if ($(id).getBoundingClientRect().top < innerHeight * 0.4) cur = id;
+  });
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = 'secRoster';
+  const active = document.querySelector('.side-nav .is-active');
+  if (side && cur === 'secTimetable' && active && active.dataset.go === 'secSession') return;
+  setNav(cur);
+}, { passive: true });
+
+FX.commands(() => getTeacherTimetableEntries(user.id, todayISO()).map((e) => ({ label: `Open ${className(e.slot.classId)} roster`, hint: timeRangeLabel(e.slot), icon: 'users', run: () => selectSlot(e.slot.id, true) })));
+
+function refreshAll() {
+  refreshProfileBox(); renderTeacherDashboard(); renderTimetable();
+  if (selectedSlot) {
+    const next = findSession(selectedSlot) || null;
+    const sig = (s) => (s ? `${s.id}${s.active}${s.submitted}` : '');
+    if (sig(next) !== sig(activeSession)) updateSessionUI(); else activeSession = next;
+    renderAttendance();
+  }
+}
+window.addEventListener('storage', (e) => { if (e.key === 'attendify_last_update') refreshAll(); });
+setInterval(refreshAll, 2500);
+
+refreshProfileBox(); renderTeacherDashboard(); renderTimetable(); updateSessionUI(); renderAttendance();
+FX.enter($('timetableBody'));
+</script>
+</body>
+</html>

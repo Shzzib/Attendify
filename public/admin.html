@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Admin · Attendify</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<aside class="app-side">
+  <div class="app-top">
+    <div class="brand">Attendify</div>
+    <div class="side-role">Admin</div>
+    <button type="button" class="cmd-trigger" data-cmdk aria-label="Quick search"><i data-i="search"></i><span class="lbl">Search</span><kbd>⌘K</kbd></button>
+    <div class="side-foot"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false"></button><button type="button" class="logout" onclick="logout()" aria-label="Log out"><i data-i="logout"></i><span class="lbl">Log out</span></button></div>
+  </div>
+  <nav class="side-nav admin-tabs" aria-label="Admin navigation"><button type="button" class="is-active" data-tab="overview" data-icon="grid" ><i data-i="grid"></i><span>Overview</span></button><button type="button" data-tab="classes" data-icon="book" ><i data-i="book"></i><span>Classes</span></button><button type="button" data-tab="people" data-icon="users" ><i data-i="users"></i><span>People</span></button><button type="button" data-tab="reports" data-icon="chart" ><i data-i="chart"></i><span>Reports</span></button><button type="button" data-tab="setup" data-icon="settings" ><i data-i="settings"></i><span>Setup</span></button></nav>
+</aside>
+<main class="app-main"><div class="container">
+  <div class="card profile" id="adminProfileBox" data-reveal></div>
+
+  <div id="panel-overview" class="admin-tab-panel card card--flat" role="tabpanel"><div id="adminOverview"></div></div>
+
+  <div id="panel-classes" class="admin-tab-panel card card--flat hidden" role="tabpanel">
+    <div class="section-head"><div><p class="eyebrow">Manage</p><h2>Classes</h2><p class="notice">Open a class to manage students and build its weekly timetable.</p></div></div>
+    <div id="classConflicts"></div>
+    <div class="admin-toolbar">
+      <div class="grow search-box"><i data-i="search"></i><input id="classSearch" type="search" placeholder="Search classes…" aria-label="Search classes"></div>
+      <button type="button" id="refreshClassesBtn" class="secondary"><i data-i="refresh"></i>Refresh</button>
+    </div>
+    <div class="class-grid" id="classesListTable"></div>
+    <details class="quick-setup"><summary><i data-i="plus"></i>New class</summary><div class="qs-body">
+      <div class="row">
+        <div class="col"><label>Name</label><input id="newClassName" placeholder="e.g. CSE-A Y3"></div>
+        <div class="col"><label>Radius (m)</label><input id="newClassRadius" type="number" value="150"></div>
+        <div class="col"><label>Homeroom teacher (optional)</label><select id="newClassTeacher"><option value="">—</option></select></div>
+      </div>
+      <p class="notice" id="newClassGeoStatus">Geofence: not set</p>
+      <div class="form-actions">
+        <button type="button" id="newClassUseLoc" class="secondary">Use my location</button>
+        <button type="button" id="newClassBtn">Create class</button>
+      </div>
+      <p id="newClassMsg" class="notice"></p>
+    </div></details>
+
+    <details class="quick-setup">
+      <summary><i data-i="bolt"></i>Quick setup: class, first period and students</summary><div class="qs-body">
+      <p class="notice">Same as the one-step wizard — use the class detail timetable for additional periods.</p>
+      <div class="row">
+        <div class="col"><label>Class name</label><input id="wizClassName"></div>
+        <div class="col"><label>Radius (m)</label><input id="wizClassRadius" type="number" value="150"></div>
+      </div>
+      <p class="notice" id="wizGeoStatus">Location: not set</p>
+      <button type="button" id="wizUseLoc" class="secondary">Use my location for geofence</button>
+      <div class="row" style="margin-top:12px;">
+        <div class="col"><label>Day</label><select id="wizDay"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+        <div class="col"><label>Start</label><input id="wizStart" type="time" value="09:00"></div>
+        <div class="col"><label>End</label><input id="wizEnd" type="time" value="10:00"></div>
+        <div class="col"><label>Teacher</label><select id="wizTeacher"></select></div>
+      </div>
+      <div style="margin-top:12px;">
+        <label>Enroll students (Ctrl/Cmd + click)</label>
+        <select id="wizStudents" class="wiz-students-multi" multiple size="6"></select>
+        <p id="wizAvailability" class="notice" style="font-size:12.5px"></p>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="wizSelectAllStudents" class="secondary">Select all available</button>
+          <button type="button" id="wizClearStudents" class="secondary">Clear</button>
+        </div>
+      </div>
+      <div class="form-actions"><button type="button" id="createClassWizardBtn">Create class + slot + enrollments</button></div>
+      <p id="wizMsg" class="notice"></p>
+    </div></details>
+  </div>
+
+  <div id="panel-people" class="admin-tab-panel card hidden" role="tabpanel">
+    <div class="section-head"><div><p class="eyebrow">Directory</p><h2>People</h2></div><div class="search-box" id="peopleSearchWrap" style="width:min(320px,100%)"><i data-i="search"></i><input id="peopleSearch" type="search" placeholder="Search people…" aria-label="Search people"></div></div>
+    <div class="admin-subnav">
+      <button type="button" class="is-active" data-people="teachers">Teachers</button>
+      <button type="button" data-people="students">Students</button>
+      <button type="button" data-people="add">Add user</button>
+    </div>
+    <div id="people-teachers">
+      <p class="notice">Click a teacher for timetable and session stats.</p>
+      <div class="table-wrap table-wrap--tall"><table id="teachersTable" class="data-table"><thead><tr><th>Name</th><th>Username</th><th>Subject</th><th>Homeroom</th><th>Classes</th><th>Students</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div id="people-students" class="hidden">
+      <p class="notice">Click a student for weekly schedule and attendance.</p>
+      <div class="table-wrap table-wrap--tall"><table id="studentsTable" class="data-table"><thead><tr><th>Name</th><th>Username</th><th>Class</th><th>Roll</th><th>Face</th><th>Attendance</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div id="people-add" class="hidden">
+      <p class="notice">No public sign-up. Students enroll face on first login.</p>
+      <div class="row">
+        <div class="col"><label>Name</label><input id="uName"></div>
+        <div class="col"><label>Username</label><input id="uEmail" placeholder="e.g. student51"></div>
+        <div class="col"><label>Password</label><input id="uPass" placeholder="pass"></div>
+        <div class="col"><label>Role</label><select id="uRole"><option value="teacher">Teacher</option><option value="student">Student</option></select></div>
+      </div>
+      <div id="uStudent" style="margin-top:12px;display:none">
+        <div class="row"><div class="col"><label>Roll no</label><input id="uRoll"></div><div class="col"><label>Branch</label><input id="uBranch"></div></div>
+      </div>
+      <div id="uTeacher" style="margin-top:12px;display:none">
+        <div class="row"><div class="col"><label>Subject</label><input id="uSubject"></div></div>
+      </div>
+      <div class="form-actions"><button type="button" id="createUserBtn">Create user</button></div>
+      <p id="adminMsg" class="notice"></p>
+      <section id="userImport" class="imp-box"></section>
+    </div>
+  </div>
+
+  <div id="panel-reports" class="admin-tab-panel card hidden" role="tabpanel">
+    <div class="section-head"><div><p class="eyebrow">Insights</p><h2>Attendance report</h2></div></div>
+    <div class="row"><div class="col"><label>Slot</label><select id="reportSlot"></select></div><div class="col"><label>Date</label><input id="reportDate" type="date"></div></div>
+    <div class="form-actions"><button type="button" id="runReport"><i data-i="chart"></i>Run report</button><button type="button" id="exportCsv" class="secondary"><i data-i="download"></i>Export CSV</button></div>
+    <div id="reportSummary" class="roster-sum"></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>Student</th><th>Roll</th><th>Status</th><th>Verified by</th><th>Time</th></tr></thead><tbody id="reportBody"><tr><td colspan="5">Choose a period and date, then run the report.</td></tr></tbody></table></div>
+  </div>
+
+  <div id="panel-setup" class="admin-tab-panel card hidden" role="tabpanel">
+    <div class="section-head"><div><p class="eyebrow">Setup</p><h2>Demo dataset</h2></div></div>
+    <p class="notice">Loads 10 teachers, 50 students (password <strong>pass</strong>), and <strong>Class1–Class5</strong> (5 subject hours per student per day, free slots in between). Reloading replaces all classes, sessions, and attendance on the server. Enrolled faces and the accounts you added are kept.</p>
+    <div class="form-actions">
+      <button type="button" id="loadDemoBtn">Load demo data</button>
+      <button type="button" id="reloadDemoBtn" class="secondary">Re-load demo (replaces classes)</button>
+    </div>
+    <p id="demoMsg" class="notice"></p>
+  </div>
+</div>
+<footer><small>Manage classes, timetables and people from one place.</small></footer></main>
+
+<div id="drawerBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+<aside id="adminDrawer" class="admin-drawer" aria-hidden="true" aria-label="Detail panel">
+  <div class="admin-drawer-head">
+    <div id="drawerTitleWrap"><h2 id="drawerTitle" style="margin:0;">Detail</h2><p id="drawerSubtitle" class="notice" style="margin:4px 0 0;"></p></div>
+    <button type="button" id="drawerClose" class="secondary admin-drawer-close"><i data-i="x"></i>Close</button>
+  </div>
+  <div id="drawerBody" class="admin-drawer-body"></div>
+</aside>
+
+<div id="cellPopover" class="cell-popover hidden" role="dialog"></div>
+
+<script src="js/sync-config.js"></script>
+<script src="js/app.js?v=3"></script>
+<script src="js/motion.js"></script>
+<script src="js/dashboard.js?v=3"></script>
+<script src="js/user-import.js?v=3"></script>
+<script src="js/admin.js?v=3"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sign in · Attendify</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/landing.css">
+</head>
+<body>
+<main class="login">
+  <section class="login-art">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <a class="brand" href="index.html">Attendify</a>
+    <div class="stage" id="stage" aria-label="Animated preview of a live session">
+      <div class="stage-in">
+        <div class="orbit" aria-hidden="true"></div>
+        <div class="gcard s-main">
+          <div class="s-head"><div><span class="badge badge-present badge-live">Live</span><h3>Data Structures</h3></div>
+            <div class="mini-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle id="heroTimer" cx="20" cy="20" r="17" pathLength="100"/></svg><b id="heroSecs">10</b></div></div>
+          <div class="s-qr"><canvas id="heroQr" width="250" height="250"></canvas><span class="beam"></span></div>
+          <div class="s-code" id="heroCode"></div>
+        </div>
+        <div class="gcard float f1"><span class="ok-dot"><i data-i="face"></i></span><div><b>Face matched</b><small>Identity verified</small></div></div>
+        <div class="gcard float f2"><span class="ok-dot alt"><i data-i="pin"></i></span><div><b>Inside campus</b><small>Within 150 m</small></div></div>
+        <div class="gcard float f3">
+          <div class="f3-top"><span>Checked in</span><b><span id="heroCount">0</span>/40</b></div>
+          <div class="meter"><i id="heroMeter" style="--w:0%"></i></div>
+          <div class="feed" id="heroFeed"></div>
+        </div>
+      </div>
+    </div>
+  
+    <h2>Show up. Scan in. <em>Get on with class.</em></h2>
+  </section>
+  <section class="login-side">
+    <div class="login-top"><a class="brand" href="index.html">Attendify</a><div class="cluster"><a class="btn btn--secondary btn-sm" href="index.html"><i data-i="left"></i>Home</a><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false"></button></div></div>
+    <div class="login-box" id="loginBox">
+      <p class="eyebrow" data-reveal>Welcome back</p>
+      <h1 data-reveal>Sign in</h1>
+      <p class="notice" data-reveal>Use the username and password from your admin. Students complete a one-time face check on first login.</p>
+      <form id="loginForm" data-reveal>
+        <div class="field"><label for="email">Username</label><i data-i="user"></i><input id="email" required placeholder="e.g. student01" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+        <div class="field"><label for="password">Password</label><i data-i="lock"></i><input id="password" type="password" required placeholder="Your password" autocomplete="current-password"><button type="button" class="peek" id="peek" aria-label="Show password" aria-pressed="false"><i data-i="eye"></i></button></div>
+        <button type="submit" class="btn-lg" id="go">Sign in <i data-i="arrow"></i></button>
+      </form>
+      <p id="msg" class="notice" role="alert"></p>
+    </div>
+  </section>
+</main>
+<script src="js/sync-config.js"></script>
+<script src="js/app.js?v=3"></script>
+<script src="js/motion.js"></script>
+<script src="js/landing.js"></script>
+<script>
+wireThemeToggle();
+const pw = document.getElementById('password'), peek = document.getElementById('peek'), go = document.getElementById('go');
+const goHtml = go.innerHTML;
+peek.onclick = () => { const show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; peek.setAttribute('aria-pressed', show); };
+window.addEventListener('pageshow', () => { go.disabled = false; go.innerHTML = goHtml; });
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (go.disabled) return;
+  document.getElementById('msg').textContent = '';
+  go.disabled = true; go.innerHTML = '<span class="spinner"></span> Signing in';
+  let user;
+  try {
+    user = await login(document.getElementById('email').value.trim(), pw.value);
+  } catch (err) {
+    go.disabled = false; go.innerHTML = goHtml;
+    document.getElementById('msg').textContent = err.message; FX.replay(document.getElementById('loginBox'), 'shake', 500); return;
+  }
+  const dest = user.role === 'admin' ? 'admin.html' : user.role === 'teacher' ? 'teacher.html' : 'student.html';
+  setTimeout(() => (location.href = dest), FX.reduced ? 0 : 350);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Student · Attendify</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<aside class="app-side">
+  <div class="app-top">
+    <div class="brand">Attendify</div>
+    <div class="side-role">Student</div>
+    <button type="button" class="cmd-trigger" data-cmdk aria-label="Quick search"><i data-i="search"></i><span class="lbl">Search</span><kbd>⌘K</kbd></button>
+    <div class="side-foot"><button type="button" id="themeToggle" class="btn-ghost" aria-pressed="false"></button><button type="button" class="logout" onclick="logout()" aria-label="Log out"><i data-i="logout"></i><span class="lbl">Log out</span></button></div>
+  </div>
+  <nav class="side-nav student-tabs" aria-label="Student navigation"><button type="button" class="is-active" data-spanel="overview" data-icon="grid" ><i data-i="grid"></i><span>Overview</span></button><button type="button" data-spanel="week" data-icon="calendar" ><i data-i="calendar"></i><span>My week</span></button><button type="button" data-spanel="checkin" data-icon="scan" ><i data-i="scan"></i><span>Check in</span></button><button type="button" data-spanel="history" data-icon="history" ><i data-i="history"></i><span>History</span></button></nav>
+</aside>
+<main class="app-main"><div class="container">
+  <div class="card profile" id="profileBox" data-reveal></div>
+
+  <div class="card card--highlight" id="firstLoginFaceCard" style="display:none">
+    <div class="enroll-wrap">
+      <p class="eyebrow">One last step</p>
+      <h2>Set up face verification</h2>
+      <p class="notice">Do this once. The same face check confirms it's you whenever you mark attendance.</p>
+      <div class="face-frame"><video id="enrollVideo" playsinline muted></video></div>
+      <div id="enrollPreview"></div>
+      <div class="cluster">
+        <button type="button" id="enrollStartCam" class="secondary"><i data-i="camera"></i>Start camera</button>
+        <button type="button" id="enrollCapture" class="secondary"><i data-i="face"></i>Capture face</button>
+        <button type="button" id="enrollSave">Save and continue</button>
+      </div>
+      <p id="enrollMsg" class="notice" role="status"></p>
+    </div>
+  </div>
+
+  <div id="studentMain">
+    <div id="spanel-overview" class="card card--flat student-spanel"><div id="studentOverview"></div></div>
+
+    <div id="spanel-week" class="card student-spanel hidden">
+      <div class="section-head"><div><p class="eyebrow">Schedule</p><h2>My week</h2></div>
+        <div class="cluster week-nav">
+          <button type="button" id="weekPrev" class="secondary btn-sm" aria-label="Previous week"><i data-i="left"></i></button>
+          <span id="weekLabel"></span>
+          <button type="button" id="weekNext" class="secondary btn-sm" aria-label="Next week"><i data-i="right"></i></button>
+          <button type="button" id="weekToday" class="link btn-sm">This week</button>
+        </div>
+      </div>
+      <div class="legend week-legend"><div style="--c:var(--success)">Present</div><div style="--c:var(--danger)">Absent</div><div style="--c:var(--warning)">Pending</div><div style="--c:var(--border-strong)">Free or holiday</div></div>
+      <div id="myWeek" class="student-week-host"></div>
+    </div>
+
+    <div id="spanel-checkin" class="card student-spanel hidden">
+      <div class="steps stepper" id="stepper"><span id="step1" class="step active"><b>1</b>Scan QR</span><span class="step-line"></span><span id="step2" class="step"><b>2</b>Verify face</span></div>
+      <div id="panelScan" class="panel">
+        <h2>Scan the class QR</h2>
+        <p class="notice">The code changes every 10 seconds. After a successful scan you'll enter the 4-digit session code.</p>
+        <div class="scan-frame" id="scanFrame"><i data-i="qr"></i><video id="scanVideo" playsinline muted autoplay></video><div class="scan-guide" aria-hidden="true"><b></b><b></b><b></b><b></b></div></div>
+        <p id="scanMsg" class="notice" role="status"></p>
+        <div class="cluster"><button type="button" id="startScan"><i data-i="camera"></i>Start camera</button><button type="button" id="stopScan" class="secondary hidden"><i data-i="x"></i>Close camera</button></div>
+      </div>
+      <div id="panelVerify" class="panel hidden">
+        <h2>Confirm it's you</h2>
+        <p class="notice">Center your face in the oval, then take your photo.</p>
+        <div class="face-frame" id="verifyFrame"><video id="verifyVideo" playsinline muted></video></div>
+        <p id="verifyMsg" class="notice" role="status"></p>
+        <div class="cluster"><button type="button" id="takeVerifyPhoto"><i data-i="face"></i>Take photo &amp; verify</button><button type="button" id="cancelVerify" class="secondary">Cancel</button></div>
+      </div>
+    </div>
+
+    <div id="spanel-history" class="card student-spanel hidden">
+      <div class="section-head"><div><p class="eyebrow">Records</p><h2>Your attendance</h2></div></div>
+      <div class="roster-tools">
+        <div class="seg" id="histSeg"><button type="button" class="is-active" data-f="all">All</button><button type="button" data-f="present">Present</button><button type="button" data-f="absent">Absent</button><button type="button" data-f="pending">Pending</button></div>
+        <input id="histSearch" type="search" placeholder="Search subject or date…" aria-label="Search attendance">
+      </div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Subject</th><th>Class</th><th>Hour</th><th>Status</th><th>Time</th></tr></thead><tbody id="attnTbody"></tbody></table></div>
+    </div>
+  </div>
+</div>
+<footer><small>Scan your teacher's QR and verify your face. Attendance is recorded or sent for review.</small></footer></main>
+<script src="js/sync-config.js"></script>
+<script src="js/app.js?v=3"></script>
+<script src="js/motion.js"></script>
+<script src="js/dashboard.js?v=3"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script src="js/face-helper.js"></script>
+<script>
+if (!requireRole('student')) throw new Error('Sign in required');
+wireThemeToggle();
+let user = getUserById(currentUser().id) || currentUser();
+const UI = AttendifyUI, esc = UI.esc;
+
+function syncStatusHtml() {
+  const ok = getSyncStatus();
+  if (ok === true) return '<p class="sync-pill sync-pill--ok">Sync connected</p>';
+  if (ok === false) return '<p class="sync-pill sync-pill--warn">Sync offline</p>';
+  return '';
+}
+
+function refreshProfileBox() {
+  user = getUserById(currentUser().id) || currentUser();
+  const faceBadge = studentNeedsFaceEnrollment(user)
+    ? '<span class="badge badge-absent">Face pending</span>'
+    : '<span class="badge badge-present">Face enrolled</span>';
+  const cls = formatStudentClassSummary(user.id);
+  AttendifyUI.renderUserHero(document.getElementById('profileBox'), user, {
+    role: 'student',
+    badgeHtml: faceBadge,
+    metaLines: [
+      `<strong>Roll</strong> ${esc(user.roll || '—')}`, `<strong>Branch</strong> ${esc(user.branch || '—')}`,
+      `<strong>Class</strong> ${esc(cls.className)}`, `<strong>Class teacher</strong> ${esc(cls.teacherName)}`,
+    ],
+    syncHtml: syncStatusHtml(),
+  });
+}
+
+function renderOverview() {
+  const host = document.getElementById('studentOverview');
+  if (!host) return;
+  const dash = getStudentDashboard(user.id);
+  const teachers = getStudentTeachers(user.id);
+  const today = todayISO();
+  const periods = dash.todayPeriods.map((p) => ({ ...p, ...UI.slotPhase(p.startTime, p.endTime), live: !!getActiveSessionForToday(p.slot.id) && getAttendanceStatusForSlotOnDate(user.id, p.slot.id, today) !== 'present' }));
+  const focus = periods.find((p) => p.live) || periods.find((p) => p.phase === 'now') || periods.find((p) => p.phase === 'next');
+  const cta = `<button type="button" data-nav="checkin">${UI.icon('scan')}Check in</button>`;
+  let spot;
+  if (focus) {
+    const now = focus.live || focus.phase === 'now';
+    spot = `<div class="spot"><div><p class="eyebrow">${now ? '<span class="live-dot"></span>' + (focus.live ? 'Check-in open' : 'Happening now') : 'Up next'}</p>
+      <h3>${esc(focus.subject || focus.className)}</h3><p>${esc(focus.startTime)} – ${esc(focus.endTime)} · ${esc(focus.teacherName)}</p></div>
+      <div class="cluster" style="gap:22px">${now ? UI.countdown(focus.endTime, 'left in class') : UI.countdown(focus.startTime, 'until class')}${cta}</div></div>`;
+  } else {
+    const hol = getIndiaNationalHoliday(today);
+    spot = `<div class="spot spot--calm"><div><p class="eyebrow">Today</p><h3>${hol ? esc(hol) : periods.length ? 'All done for today' : 'No classes today'}</h3><p>${hol ? 'Enjoy the holiday.' : 'Your next classes are in the weekly view.'}</p></div><button type="button" data-nav="week">${UI.icon('calendar')}See my week</button></div>`;
+  }
+  const absent = dash.attendanceMarked - dash.attendancePresent;
+  let advice = 'Your rate appears after your first marked class.';
+  if (dash.attendanceMarked) {
+    const P = dash.attendancePresent, M = dash.attendanceMarked;
+    if (P / M >= 0.75) { const n = Math.floor(P / 0.75 - M + 1e-9); advice = n > 0 ? `You can miss ${n} more ${n === 1 ? 'class' : 'classes'} and stay at 75% or above.` : 'Attend your next class to stay at 75% or above.'; }
+    else { const n = Math.ceil(3 * M - 4 * P); advice = `Attend the next ${n} ${n === 1 ? 'class' : 'classes'} in a row to reach 75%.`; }
+  }
+  const slotById = new Map(getHistorySlots().map((s) => [s.id, s]));
+  const subjOf = (r) => { const s = slotById.get(r.slotId); return s ? slotDisplaySubject(s) : ''; };
+  const bySub = {};
+  getAttendanceForStudent(user.id).forEach((r) => {
+    if (r.status === 'pending_review') return;
+    const k = subjOf(r) || 'Other';
+    bySub[k] = bySub[k] || [0, 0]; bySub[k][1]++; if (isPresentStatus(r.status)) bySub[k][0]++;
+  });
+  const subRows = Object.entries(bySub).sort().map(([k, [p, m]]) => { const v = Math.round((p / m) * 100); return `<div class="meter-row"><span title="${esc(k)}">${esc(k)}</span><div class="meter"><i style="--w:${v}%;--c:${UI.colorFor(v)}"></i></div><b>${v}%</b></div>`; }).join('');
+  const plan = getStudentWeekPlan(user.id, 0);
+  const timeline = periods.map((p) => {
+    const a = getAttendanceStatusForSlotOnDate(user.id, p.slot.id, today);
+    const badge = a === 'present' ? '<span class="badge badge-present">Present</span>' : a === 'absent' ? '<span class="badge badge-absent">Absent</span>' : a === 'pending' ? '<span class="badge badge-pending">Pending</span>'
+      : p.live || p.phase === 'now' ? '<span class="badge badge-present badge-live">Now</span>' : p.phase === 'past' ? '<span class="badge">Over</span>' : '<span class="badge">Later</span>';
+    const on = p.live || p.phase === 'now';
+    return `<li class="tl-item ${on ? 'is-live' : p.phase === 'past' ? 'is-past' : ''}" style="--h:${UI.hue(p.subject)}"><div class="tl-time">${esc(p.startTime || '')}<small>${esc(p.endTime || '')}</small></div>
+      <div class="tl-main"><strong>${esc(p.subject || p.className)} ${p.isSubstitute ? '<span class="badge badge-pending">Cover</span>' : ''}</strong><span class="sub">${esc(p.teacherName)} · ${esc(p.className)}</span></div>${badge}${p.phase === 'now' ? `<span class="tl-progress" style="--w:${p.pct}%"></span>` : ''}</li>`;
+  }).join('');
+  const recent = dash.recentAttendance.slice(0, 5).map((r) => { const c = getClassById(r.classId); return `<li><span><strong>${esc(subjOf(r) || (c ? c.name : ''))}</strong><br><small class="text-muted">${esc(formatDateShort(r.date))}</small></span>${UI.statusBadge(r.status)}</li>`; }).join('');
+  UI.render(host,
+    `<div class="dash-grid">${spot}</div>` +
+    UI.statCardsHtml([
+      { label: 'Classes', value: dash.classCount },
+      { label: 'Teachers', value: teachers.length, action: 'teachers', panelId: 'studentTeachersPanel' },
+      { label: 'Periods this week', value: dash.periodsThisWeek },
+      { label: 'Present / marked', value: `${dash.attendancePresent} / ${dash.attendanceMarked}` },
+    ]) +
+    `<div id="studentTeachersPanel" class="hidden dash-panel" style="margin-bottom:20px"><h3>${UI.icon('users')}Your teachers</h3>${UI.studentTeachersTableHtml(teachers)}</div>
+    <div class="dash-grid dash-grid--wide">
+      <div class="dash-panel"><h3>${UI.icon('calendar')}Today on campus</h3>${timeline ? `<ol class="timeline">${timeline}</ol>` : UI.empty('coffee', 'Free day', 'No classes scheduled for today.')}</div>
+      <div class="dash-panel"><h3>${UI.icon('chart')}Your attendance</h3><div class="ring-wrap">${UI.ring(dash.attendanceRate)}${UI.legend([['Present', dash.attendancePresent, 'var(--success)'], ['Absent', absent, 'var(--danger)'], ['In review', dash.pendingReview, 'var(--warning)']])}</div><p class="notice" style="margin-top:18px">${advice}</p></div>
+    </div>
+    <div class="dash-grid dash-grid--2">
+      <div class="dash-panel"><h3>${UI.icon('book')}${subRows ? 'By subject' : 'Classes per day'}</h3>${subRows || UI.bars(plan.map((d) => ({ label: d.dayName, value: d.periods.length, tip: d.holidayName || d.periods.length + ' classes', today: d.isToday })))}</div>
+      <div class="dash-panel"><h3>${UI.icon('history')}Recent attendance</h3>${recent ? `<ul class="dash-list">${recent}</ul><button type="button" class="link" data-nav="history">View all history ${UI.icon('arrow')}</button>` : UI.empty('history', 'No marks yet', 'Check in to a class to start your record.')}</div>
+    </div>`);
+}
+document.getElementById('studentOverview').addEventListener('click', (e) => { const b = e.target.closest('[data-nav]'); if (b) setStudentPanel(b.dataset.nav); });
+
+let enrollStream = null;
+let enrollFaceData = null;
+
+function setEnrollmentMode(needs) {
+  document.getElementById('firstLoginFaceCard').style.display = needs ? 'block' : 'none';
+  document.getElementById('studentMain').style.display = needs ? 'none' : 'block';
+  document.body.classList.toggle('student-main-off', needs);
+}
+
+function initFirstLoginEnrollment() {
+  refreshProfileBox();
+  const needs = studentNeedsFaceEnrollment(user);
+  setEnrollmentMode(needs);
+  if (!needs) return;
+
+  document.getElementById('enrollStartCam').addEventListener('click', async () => {
+    try {
+      if (enrollStream) stopCameraStream(enrollStream);
+      enrollStream = await startCameraPreview(document.getElementById('enrollVideo'), 'user');
+      document.getElementById('enrollMsg').textContent = 'Camera on — capture when ready.';
+    } catch (e) {
+      document.getElementById('enrollMsg').textContent = e.message;
+    }
+  });
+
+  document.getElementById('enrollCapture').addEventListener('click', async () => {
+    const video = document.getElementById('enrollVideo');
+    if (!video.srcObject) {
+      document.getElementById('enrollMsg').textContent = 'Start camera first.';
+      return;
+    }
+    try {
+      document.getElementById('enrollMsg').textContent = 'Detecting face…';
+      enrollFaceData = await captureEnrollmentFromVideo(video);
+      document.getElementById('enrollPreview').innerHTML =
+        `<img src="${enrollFaceData.image}" alt="Enrollment" class="thumb-lg">`;
+      document.getElementById('enrollMsg').textContent = 'Face captured — click Save and continue.';
+    } catch (e) {
+      enrollFaceData = null;
+      document.getElementById('enrollMsg').textContent = e.message;
+    }
+  });
+
+  document.getElementById('enrollSave').addEventListener('click', async () => {
+    if (!enrollFaceData) {
+      document.getElementById('enrollMsg').textContent = 'Capture your face first.';
+      return;
+    }
+    try {
+      await saveStudentFaceEnrollment(user.id, enrollFaceData.image, enrollFaceData.descriptor);
+      user = getUserById(user.id) || currentUser();
+      if (enrollStream) stopCameraStream(enrollStream);
+      enrollStream = null;
+      enrollFaceData = null;
+      setEnrollmentMode(false);
+      refreshProfileBox();
+      renderOverview();
+      renderWeek();
+      renderAttendance();
+      document.getElementById('enrollMsg').textContent = '';
+      FX.result({ title: 'You\'re all set', message: 'Your face is enrolled. You can now check in to class.' });
+    } catch (e) {
+      document.getElementById('enrollMsg').textContent = e.message;
+    }
+  });
+}
+
+initFirstLoginEnrollment();
+
+let html5Qrcode = null;
+let verifyStream = null;
+let pendingPayload = null;
+let scanLock = false;
+
+function setStep(n) {
+  ['step1', 'step2'].forEach((id, i) => {
+    document.getElementById(id).classList.toggle('active', i + 1 === n);
+  });
+  document.getElementById('step1').classList.toggle('done', n === 2);
+  document.getElementById('stepper').classList.toggle('at-2', n === 2);
+  document.getElementById('panelScan').classList.toggle('hidden', n !== 1);
+  document.getElementById('panelVerify').classList.toggle('hidden', n !== 2);
+}
+
+let weekOffset = 0;
+
+function setStudentPanel(id) {
+  document.querySelectorAll('.student-tabs button').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.spanel === id);
+  });
+  document.querySelectorAll('.student-spanel').forEach((p) => {
+    p.classList.toggle('hidden', p.id !== 'spanel-' + id);
+  });
+  if (id !== 'checkin') stopQrScanner();
+  if (id === 'overview') { renderOverview(); FX.enter(document.getElementById('studentOverview')); }
+  if (id === 'week') { renderWeek(); FX.enter(document.getElementById('myWeek')); }
+  if (id === 'history') { renderAttendance(); FX.enter(document.getElementById('attnTbody')); }
+  if (innerWidth <= 960) document.getElementById('studentMain').scrollIntoView({ behavior: 'smooth' });
+}
+
+function weekEscapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderWeek() {
+  const host = document.getElementById('myWeek');
+  if (!host) return;
+  const dates = getWeekDates(weekOffset).slice(0, 5);
+  const mon = dates[0];
+  document.getElementById('weekLabel').textContent = mon
+    ? 'Week of ' + formatDateShort(mon)
+    : '';
+
+  const dayHeaders = dates
+    .map((dateISO) => {
+      const slotDay = dateISOToSlotDay(dateISO);
+      const dayName = DAY_SHORT[slotDay] || '';
+      const holiday = getIndiaNationalHoliday(dateISO);
+      const cls = holiday ? 'week-col--holiday' : dateISO === todayISO ? 'is-today' : '';
+      const sub = holiday ? `<span class="timetable-holiday-name">${weekEscapeHtml(holiday)}</span>` : `<span class="text-muted">${new Date(dateISO + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>`;
+      return `<th class="${cls.trim()}">${dayName}<br>${sub}</th>`;
+    })
+    .join('');
+
+  const grid = buildTimetableGrid(getSlotsByStudent(user.id));
+  const home = getStudentHomeClass(user.id);
+  const extra = (slot) => {
+    const c = home && slot.classId !== home.id ? getClassById(slot.classId) : null;
+    return (slotHasCustomTime(slot) ? `<span class="timetable-cell-time">${weekEscapeHtml(slot.startTime)}–${weekEscapeHtml(slot.endTime)}</span>` : '') +
+      (c ? `<span class="timetable-cell-note is-other">${weekEscapeHtml(c.name)}</span>` : '');
+  };
+  let rows = '';
+  SCHOOL_PERIODS.forEach((period) => {
+    let cells = `<td class="period-label">${periodRowLabel(period)}</td>`;
+    dates.forEach((dateISO) => {
+      const slotDay = dateISOToSlotDay(dateISO);
+      const holiday = getIndiaNationalHoliday(dateISO);
+      if (holiday) {
+        cells +=
+          '<td class="timetable-cell timetable-cell--readonly timetable-cell--holiday-col" aria-label="Holiday"></td>';
+        return;
+      }
+      const slot = grid.at(slotDay, period.index);
+      const running = !slot && grid.covering(slotDay, period.index);
+      if (running) {
+        cells += `<td class="timetable-cell timetable-cell--readonly timetable-cell--blocked"><span class="timetable-cell-note">Continues until ${weekEscapeHtml(running.endTime)}</span></td>`;
+        return;
+      }
+      if (!slot) {
+        cells += '<td class="timetable-cell timetable-cell--readonly timetable-cell--free"><span class="muted">Free</span></td>';
+        return;
+      }
+      const sub = getSubstituteForSlotDate(slot.id, dateISO);
+      const teacherId = sub ? sub.teacherId : slot.teacherId;
+      const teacher = getUserById(teacherId);
+      const subject = slotDisplaySubject(slot);
+      const attn = getAttendanceStatusForSlotOnDate(user.id, slot.id, dateISO);
+      let attnClass = '';
+      if (attn === 'present') attnClass = ' timetable-cell--attn-present';
+      else if (attn === 'absent') attnClass = ' timetable-cell--attn-absent';
+      else if (attn === 'pending') attnClass = ' timetable-cell--attn-pending';
+      const cover = sub
+        ? ' <span class="badge badge-pending" style="font-size:9px">Cover</span>'
+        : '';
+      cells += `<td class="timetable-cell timetable-cell--readonly timetable-cell--filled${attnClass}" style="--h:${UI.hue(subject)}" title="${weekEscapeHtml(subject)}">
+        <div class="timetable-cell-inner">
+          <strong>${weekEscapeHtml(subject || 'Class')}${cover}</strong>
+          <em>${weekEscapeHtml(teacher ? teacher.name : 'Teacher')}</em>${extra(slot)}
+        </div>
+      </td>`;
+    });
+    rows += `<tr>${cells}</tr>`;
+  });
+
+  const cols = dates
+    .map((dateISO) =>
+      getIndiaNationalHoliday(dateISO)
+        ? '<col class="timetable-col--holiday" />'
+        : '<col />'
+    )
+    .join('');
+  FX.patch(host, `<div class="timetable-scroll"><table class="timetable-grid student-week-grid"><colgroup><col class="period-col" />${cols}</colgroup><thead><tr><th></th>${dayHeaders}</tr></thead><tbody>${rows}</tbody></table></div>` + (grid.outside.length ? `<div class="outside-grid"><h4>Outside the weekly grid</h4><ul class="dash-list">${grid.outside.map((s) => {
+    const c = getClassById(s.classId), t = getUserById(s.teacherId);
+    return `<li><span><strong>${weekEscapeHtml(slotDisplaySubject(s) || 'Class')}</strong><br><small class="text-muted">${weekEscapeHtml([t && t.name, c && c.name].filter(Boolean).join(' · '))}</small></span><span class="text-muted">${weekEscapeHtml(s.label || '')}</span></li>`;
+  }).join('')}</ul></div>` : ''));
+}
+
+let histFilter = 'all';
+function renderAttendance() {
+  const q = document.getElementById('histSearch').value.trim().toLowerCase();
+  const slots = new Map(getHistorySlots().map((s) => [s.id, s]));
+  const all = getAttendanceForStudent(user.id).slice().sort((a, b) => b.timestamp - a.timestamp);
+  const rows = all.map((r) => {
+    const c = getClassById(r.classId), slot = slots.get(r.slotId);
+    const f = isPresentStatus(r.status) ? 'present' : isAbsentStatus(r.status) ? 'absent' : 'pending';
+    const subj = slot ? slotDisplaySubject(slot) : '', date = formatDateShort(r.date), cn = c ? c.name : '';
+    if (histFilter !== 'all' && histFilter !== f) return '';
+    if (q && !`${subj} ${cn} ${date} ${r.date}`.toLowerCase().includes(q)) return '';
+    return `<tr><td>${esc(date)}</td><td><strong>${esc(subj || '—')}</strong></td><td>${esc(cn)}</td><td>${esc(slot ? slot.label : '')}</td><td>${UI.statusBadge(r.status)}</td><td>${new Date(r.timestamp).toLocaleTimeString()}</td></tr>`;
+  }).join('');
+  FX.patch(document.getElementById('attnTbody'), rows || `<tr><td colspan="6">${all.length ? 'No records match this filter.' : 'No attendance recorded yet.'}</td></tr>`);
+}
+document.getElementById('histSearch').addEventListener('input', renderAttendance);
+document.getElementById('histSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  histFilter = b.dataset.f;
+  document.querySelectorAll('#histSeg button').forEach((x) => x.classList.toggle('is-active', x === b));
+  renderAttendance();
+});
+
+setStep(1);
+
+// While a camera is on, the check-in card fills the screen so nothing needs scrolling.
+function setCameraStage(on) {
+  const stage = document.getElementById('spanel-checkin');
+  stage.classList.toggle('cam-stage', on);
+  document.documentElement.classList.toggle('cam-open', on);
+  document.getElementById('startScan').classList.toggle('hidden', on);
+  document.getElementById('stopScan').classList.toggle('hidden', !on);
+  if (on) { stage.setAttribute('role', 'dialog'); stage.setAttribute('aria-label', 'Check in'); }
+  else { stage.removeAttribute('role'); stage.removeAttribute('aria-label'); }
+}
+
+const SCAN_HINT = 'Hold the QR code inside the frame.';
+let scanHintTimer = null;
+
+/** kind: 'info' | 'busy' | 'error' | 'ok' */
+function setScanStatus(text, kind = 'info') {
+  clearTimeout(scanHintTimer);
+  const msg = document.getElementById('scanMsg');
+  msg.textContent = text;
+  msg.dataset.kind = text ? kind : '';
+  document.getElementById('scanFrame').dataset.state = kind;
+}
+
+async function stopQrScanner(keepStage = false) {
+  const scanner = html5Qrcode;
+  html5Qrcode = null;
+  clearTimeout(scanHintTimer);
+  if (!keepStage) { setCameraStage(false); setScanStatus(''); }
+  if (scanner) scanner.stop();
+}
+
+/**
+ * Reads QR codes straight from the camera's pixels. The library's own camera loop measures the
+ * on-screen video size, which Safari reports wrongly at startup, so only its decoder is used here.
+ */
+function createQrScanner(onCode) {
+  const video = document.getElementById('scanVideo');
+  const decoderHost = document.createElement('div');
+  decoderHost.id = 'qrDecoderHost';
+  decoderHost.hidden = true;
+  if (!document.getElementById(decoderHost.id)) document.body.appendChild(decoderHost);
+  const formats = typeof Html5QrcodeSupportedFormats !== 'undefined' ? [Html5QrcodeSupportedFormats.QR_CODE] : undefined;
+  const decoder = new Html5Qrcode(decoderHost.id, { formatsToSupport: formats, verbose: false }).qrcode;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let stream = null, timer = null, stopped = false, tick = 0;
+
+  async function loop() {
+    if (stopped) return;
+    const w = video.videoWidth, h = video.videoHeight;
+    if (w && h && video.readyState >= 2 && !scanLock) {
+      // Alternate between the visible square and a tighter centre crop for distant codes.
+      const side = Math.min(w, h) * (tick++ % 2 ? 0.7 : 1);
+      const out = Math.round(Math.min(side, 640));
+      if (canvas.width !== out) canvas.width = canvas.height = out;
+      ctx.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+      let text = null;
+      try { text = (await decoder.decodeAsync(canvas)).text; } catch (e) {}
+      if (text && !stopped) await onCode(text);
+    }
+    if (!stopped) timer = setTimeout(loop, 100);
+  }
+
+  return {
+    async start() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Camera access needs a secure (https) connection.');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      video.srcObject = stream;
+      await video.play();
+      loop();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (video.srcObject === stream) video.srcObject = null;
+    },
+  };
+}
+
+async function onScanSuccess(decodedText) {
+  if (scanLock) return;
+  scanLock = true;
+  const scanner = html5Qrcode;
+  const closed = () => !scanner || html5Qrcode !== scanner;
+  const fail = (text) => {
+    if (closed()) return;
+    setScanStatus(text, 'error');
+    scanHintTimer = setTimeout(() => setScanStatus(SCAN_HINT), 5000);
+  };
+  let ok = false;
+  try {
+    ok = await handleScan(decodedText, fail, closed);
+  } catch (e) {
+    fail('Could not check this QR code: ' + (e.message || e));
+  }
+  // Hold an error briefly so repeated scans don't flicker over it.
+  if (!ok) await new Promise((r) => setTimeout(r, 2000));
+  scanLock = false;
+}
+
+async function handleScan(decodedText, fail, closed) {
+  const payload = parseQRPayload(decodedText);
+  if (!payload) return fail('This is not an Attendify class QR code.');
+  setScanStatus('QR found. Checking…', 'busy');
+
+  const v = await validateQRPayload(payload);
+  if (closed()) return;
+  if (!v.ok) return fail(v.message);
+
+  const mySlotIds = getSlotsByStudent(user.id).map(s => s.id);
+  if (!v.enrolled || !mySlotIds.includes(payload.slotId)) {
+    const cls = getClassById(payload.classId);
+    return fail(`This is not your session. You are not enrolled in this ${cls ? cls.name + ' ' : ''}period.`);
+  }
+
+  if (!canStudentScanSession(payload.sessionId, user.id)) {
+    const rec = getAttendanceRecord(user.id, payload.sessionId);
+    return fail(rec && isPresentStatus(rec.status) ? 'You are already marked present for this session.' : 'This session is closed.');
+  }
+
+  const cls = getClassById(payload.classId);
+  if (cls && cls.geoLat != null) setScanStatus('Checking your location…', 'busy');
+  const geo = await checkGeofenceForClass(payload.classId);
+  if (closed()) return;
+  if (!geo.ok) return fail(geo.message || 'Location check failed.');
+
+  setScanStatus('QR verified.', 'ok');
+  let code = getStoredSessionCodeForStudent(payload.sessionId) || '';
+  const known = await validateSessionCode(payload.sessionId, code).catch(() => false);
+  if (closed()) return;
+  if (!known) {
+    const entered = await AttendifyUI.promptSessionCode(payload.sessionId);
+    if (closed()) return;
+    if (!entered) return fail('Check-in cancelled. Scan again to retry.');
+    storeSessionCodeForStudent(payload.sessionId, entered);
+    code = entered;
+  }
+
+  pendingPayload = { ...payload, geoOk: !geo.skipped && geo.ok, networkOk: true };
+  await stopQrScanner(true);
+  setScanStatus('');
+  document.getElementById('verifyMsg').textContent = '';
+  setStep(2);
+  try {
+    verifyStream = await startCameraPreview(document.getElementById('verifyVideo'), 'user');
+    if (!pendingPayload) { stopCameraStream(verifyStream); verifyStream = null; }
+  } catch (e) {
+    document.getElementById('verifyMsg').textContent = 'Camera error: ' + e.message;
+  }
+  return true;
+}
+
+async function startQrScanner() {
+  if (html5Qrcode) return;
+  if (typeof Html5Qrcode === 'undefined') { setScanStatus('Scanner failed to load. Check your connection and reload.', 'error'); return; }
+  setCameraStage(true);
+  setScanStatus('Opening camera…', 'busy');
+  let scanner;
+  try {
+    scanner = html5Qrcode = createQrScanner(onScanSuccess);
+    await scanner.start();
+    if (html5Qrcode === scanner && document.getElementById('scanMsg').textContent === 'Opening camera…') setScanStatus(SCAN_HINT);
+  } catch (e) {
+    if (scanner && html5Qrcode !== scanner) return;
+    await stopQrScanner();
+    setScanStatus(e && e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings and try again.' : 'Camera error: ' + ((e && e.message) || e), 'error');
+  }
+}
+
+function closeQrScanner() { stopQrScanner(); }
+document.getElementById('startScan').addEventListener('click', startQrScanner);
+document.getElementById('scanFrame').addEventListener('click', startQrScanner);
+document.getElementById('stopScan').addEventListener('click', closeQrScanner);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+  if (html5Qrcode) closeQrScanner();
+  else if (pendingPayload && !document.getElementById('takeVerifyPhoto').disabled) document.getElementById('cancelVerify').click();
+});
+
+document.getElementById('cancelVerify').addEventListener('click', async () => {
+  stopCameraStream(verifyStream);
+  verifyStream = null;
+  pendingPayload = null;
+  setCameraStage(false);
+  setStep(1);
+});
+
+document.getElementById('takeVerifyPhoto').addEventListener('click', async () => {
+  const video = document.getElementById('verifyVideo');
+  if (!pendingPayload || !video.srcObject) {
+    document.getElementById('verifyMsg').textContent = 'No active verification.';
+    return;
+  }
+  const vbtn = document.getElementById('takeVerifyPhoto'), vframe = document.getElementById('verifyFrame');
+  if (vbtn.disabled) return;
+  vbtn.disabled = true; vframe.classList.add('busy');
+  document.getElementById('verifyMsg').textContent = 'Verifying…';
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    let captureUrl = canvas.toDataURL('image/jpeg', 0.75);
+    captureUrl = await compressDataUrl(captureUrl);
+
+    const freshUser = getUserById(user.id);
+    const match = await compareEnrollmentToCapture(freshUser.faceDescriptor, captureUrl);
+
+    await submitCheckIn(pendingPayload.sessionId, {
+      verifyPhoto: captureUrl,
+      faceMatchScore: match.distance ?? null,
+      faceMatchPassed: !!match.ok,
+      geoOk: pendingPayload.geoOk,
+    });
+
+    document.getElementById('verifyMsg').textContent = match.ok
+      ? 'Attendance marked present!'
+      : 'Face did not match — sent to teacher for review.';
+    stopCameraStream(verifyStream);
+    verifyStream = null;
+    pendingPayload = null;
+    renderAttendance();
+    renderOverview();
+    setCameraStage(false);
+    setStep(1);
+    FX.result(match.ok ? { title: "You're marked present", message: 'Your attendance has been recorded.' } : { ok: false, title: 'Sent for review', message: "We couldn't confirm the face match, so your teacher will review it." });
+  } catch (e) {
+    document.getElementById('verifyMsg').textContent = e.message || String(e);
+  } finally {
+    vbtn.disabled = false; vframe.classList.remove('busy');
+  }
+});
+
+function maybeCompleteEnrollmentFromSync() {
+  user = getUserById(currentUser().id) || currentUser();
+  if (studentNeedsFaceEnrollment(user)) return;
+  const card = document.getElementById('firstLoginFaceCard');
+  if (!card || card.style.display === 'none') return;
+  setEnrollmentMode(false);
+  renderOverview();
+  renderWeek();
+  renderAttendance();
+}
+
+function updateSyncStatus() {
+  maybeCompleteEnrollmentFromSync();
+  refreshProfileBox();
+}
+
+document.querySelectorAll('.student-tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => setStudentPanel(btn.dataset.spanel));
+});
+function shiftWeek(next) {
+  const host = document.getElementById('myWeek'), dir = next < weekOffset ? 'slide-l' : 'slide-r';
+  weekOffset = next; renderWeek();
+  host.classList.remove('slide-l', 'slide-r'); FX.replay(host, dir, 500);
+}
+document.getElementById('weekPrev').onclick = () => shiftWeek(weekOffset - 1);
+document.getElementById('weekNext').onclick = () => shiftWeek(weekOffset + 1);
+document.getElementById('weekToday').onclick = () => shiftWeek(0);
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'attendify_last_update') {
+    renderOverview();
+    renderWeek();
+    renderAttendance();
+  }
+});
+
+setInterval(() => {
+  updateSyncStatus();
+  if (!document.getElementById('spanel-overview').classList.contains('hidden')) renderOverview();
+  if (!document.getElementById('spanel-week').classList.contains('hidden')) renderWeek();
+}, 2500);
+
+if (!studentNeedsFaceEnrollment(user)) {
+  renderOverview();
+  renderWeek();
+  renderAttendance();
+  updateSyncStatus();
+}
+</script>
+</body>
+</html>

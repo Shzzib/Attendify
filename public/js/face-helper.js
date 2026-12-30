@@ -96,7 +96,18 @@ async function captureEnrollmentFromVideo(videoEl) {
   };
 }
 
+function assertCameraSecureContext() {
+  if (navigator.mediaDevices?.getUserMedia) return;
+  const host = location.hostname || "this site";
+  throw new Error(
+    "Camera requires HTTPS. Use https://127.0.0.1:8080 on this computer, or https://" +
+      host +
+      ":8080 on Wi‑Fi (not http://). Run npm start — certs are created automatically."
+  );
+}
+
 async function startCameraPreview(videoEl, facingMode = "user") {
+  assertCameraSecureContext();
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
     audio: false,

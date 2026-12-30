@@ -4,44 +4,49 @@ QR-based attendance for schools and colleges: rotating session codes, geofencing
 
 ## Quick start
 
-1. Serve the folder over HTTP (required for camera access):
+1. **MongoDB:** create a free [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) cluster, copy the connection string, and set it locally:
+   - Copy [`.env.example`](.env.example) to `.env` and set **`MONGODB_URI`**.
+2. Install dependencies once: **`npm install`**
+3. Start the server (HTTPS on port **8080** — required for camera on Wi‑Fi):
    - **macOS:** in Terminal, `cd` to this folder, then **`./start.command`** (the `./` is required), or double-click `start.command` in Finder
    - **Windows:** `start.bat`
-   - Or: **`npm start`** (recommended — enables phone/laptop session sync) then open `http://127.0.0.1:8080/login.html`
+   - Or: **`npm start`** then open **`https://127.0.0.1:8080/login.html`** (dev TLS certs are created automatically)
 2. **Admin:** `admin` / `admin`
-3. Demo users (teachers, students, classes): see **[DEMO_CREDENTIALS.md](DEMO_CREDENTIALS.md)** — loaded automatically on first visit, or **Admin → Load demo data**.
+3. Demo users (teachers, students, classes): see **[DEMO_CREDENTIALS.md](docs/DEMO_CREDENTIALS.md)** — loaded automatically on first visit, or **Admin → Load demo data**.
 
 There is **no public sign-up**. Admin creates teachers and students; students complete **one-time face verification** on first login.
 
 ## Phone demo
 
-Phones must reach your laptop on the **same Wi‑Fi**:
+Phones must reach your laptop on the **same Wi‑Fi**. Local dev uses **one port: 8080** with **`https://`** (camera and QR do not work on `http://192.168.x.x`).
 
-1. Run `start.command` or `start.bat` and read the **LAN URL** in the terminal.
-2. On the phone, open `http://<YOUR_LAPTOP_IP>:8080/login.html`
-3. Allow camera and location when prompted.
+1. Run `npm start` or `./start.command` — a self-signed certificate is created on first run.
+2. **This Mac:** `https://127.0.0.1:8080/login.html`
+3. **Phone:** `https://<YOUR_LAPTOP_IP>:8080/login.html` (URL printed in the terminal)
+4. On each device, the first time: accept the **certificate warning** (Advanced → proceed), then allow **camera** and **location**.
 
-Cameras often require **HTTPS** on iOS Safari; Android Chrome on LAN HTTP usually works. Optional: `ngrok http 8080` and open the HTTPS link on the phone.
+If your Mac’s Wi‑Fi IP changes, restart `npm start` or run `./scripts/gen-https-cert.sh` to regenerate the cert.
 
-Use **`npm start`** (Node `server.js`), not plain `python -m http.server` — only the Node server provides `/api/demo-sync` so students can validate the teacher’s session.
+Use **`npm start`** (Node `server/server.js`), not plain `python -m http.server` — only the Node server provides `/api/demo-sync` so students can validate the teacher’s session.
 
 ## GitHub Pages + phone
 
 GitHub Pages serves **static files only**. There is no `/api/demo-sync`, so a teacher session on a laptop will not reach a student phone (“Session not found”).
 
-1. Deploy this repo as a **Render** web service (`render.yaml` included): `node server.js` — note the URL (e.g. `https://attendify-xxxx.onrender.com`).
-2. Host the HTML on **GitHub Pages** as today.
-3. Edit **[sync-config.js](sync-config.js)** (committed) or copy from [sync-config.example.js](sync-config.example.js):
+1. Deploy this repo as a **Render** web service (`render.yaml` included): `node server/server.js` — note the URL (e.g. `https://attendify-xxxx.onrender.com`).
+2. Host the **`public/`** folder as a static site. GitHub Pages can't publish that folder directly from a branch, so use a GitHub Actions workflow that deploys `public/`, or simply use the site served by Render.
+3. Edit **[sync-config.js](public/js/sync-config.js)** (committed) or copy from [sync-config.example.js](public/js/sync-config.example.js):
 
    ```js
    window.ATTENDIFY_SYNC_BASE = "https://attendify-xxxx.onrender.com";
    ```
 
-4. On **each device**, load demo users (first visit or Admin → Load demo data). Classes, slots, enrollments, and sessions sync via the API; **login accounts are still per-browser** unless you create the same users on each device or use demo seed.
+4. In the Render dashboard, add env var **`MONGODB_URI`** (Atlas connection string; do not commit secrets).
+5. Sign in on any device. Accounts, classes, slots, enrollments, and sessions all come from the server.
 
-Free Render disks are **ephemeral** — synced sessions reset when the service sleeps; fine for demos.
+Sync state is stored in **MongoDB**, so sessions survive Render restarts and free-tier disk resets.
 
-Teacher/student pages show **Sync: connected** or **offline** when the API is unreachable.
+Every `/api` route except login requires a sign-in token. Admins can change everything, teachers can only run sessions for their own periods, and students can only see their own records and check in. QR tokens and session codes are verified on the server. Teacher/student pages show **Sync: connected** or **offline** when the API is unreachable.
 
 ## Security flow (v2)
 
@@ -52,10 +57,21 @@ Teacher/student pages show **Sync: connected** or **offline** when the API is un
 
 ## Data storage
 
-Users and face data live in browser **`localStorage`** (`attendify_db_v2`). **Classes, slots, enrollments, sessions, and attendance** also sync through `server.js` → `attendify_live.json` when `/api/demo-sync` is reachable (local `npm start` or Render + `sync-config.js`).
+Accounts live in the MongoDB **`users`** collection (database `attendify`), one document per person. Passwords are stored only as salted scrypt hashes. Sign-in sessions live in `auth_sessions` and expire after 12 hours. On first start the server creates the admin and the demo accounts. Set **`ADMIN_PASSWORD`** in `.env` (or on Render) to replace the default admin password. Accounts created in a browser before this change are moved to MongoDB the next time an admin signs in on that browser.
+
+**Classes, slots, enrollments, sessions, attendance**, and **student face enrollment** (`studentFaces`: descriptor + photo) are stored in the `live_state` collection. The browser keeps only a per-tab cache. On first run, if `attendify_live.json` exists locally, the server imports it once into MongoDB.
+
+## Project structure
+
+- `public/` — pages, with `css/` and `js/` for the browser code
+- `server/` — Express server, with `lib/` for auth, access checks and MongoDB storage
+- `docs/` — demo credentials and changelog
+- `samples/` — sample file for testing bulk user import
+- `scripts/` — helper scripts
 
 ## Tech
 
+- Node.js, Express, MongoDB (sync API)
 - Vanilla HTML/CSS/JS
 - [html5-qrcode](https://github.com/mebjas/html5-qrcode) (student scan)
 - [qrcodejs](https://github.com/davidshimjs/qrcodejs) (teacher display)

@@ -8,7 +8,21 @@ npm start
 
 Open `http://127.0.0.1:8080/login.html` or `index.html`.
 
-## Latest: Teacher timetable, session lock, theme toggle
+## Timetable conflicts
+
+- Class, teacher, and student timetables share one grid placement (`buildTimetableGrid` in `app.js`). Weekend and off-hours periods are listed below the grid.
+- Assignments that would double-book a class, teacher, substitute, or student are rejected in `app.js` and in `server/lib/liveMerge.js`.
+- Existing overlaps are listed in the admin panel with a **Fix all conflicts** action. Recorded attendance is kept.
+- Removed periods and enrollments sync as `removed` records so they stay removed.
+
+## Redesign: interactive UI
+
+- New visual system in `style.css` (dark by default, light theme available) with a sidebar on desktop and bottom navigation on mobile.
+- `motion.js` holds shared icons, toasts, dialogs, confetti, sliding tab indicators and the `⌘K` command palette. Load it before `dashboard.js`.
+- `landing.css` and `landing.js` drive the home and sign-in pages.
+- Polled regions render through `FX.patch` / `AttendifyUI.render` so unchanged content is not redrawn.
+
+## Earlier: Teacher timetable, session lock, theme toggle
 
 - **Teacher timetable** — Today (default), weekly (prev/next week), or pick a date. Rows sorted by time; statuses: Live, Upcoming, Ended, Missed, Scheduled.
 - **Start session** — Only when today’s row is **Live** (inside the scheduled window) and not already closed.

@@ -19,18 +19,19 @@ fi
 LAN_IP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
 
 export PORT
-echo "Starting Attendify (Node) on port $PORT — sessions sync via /api/demo-sync"
+echo "Starting Attendify (HTTPS) on port $PORT — sessions sync via /api/demo-sync"
 echo ""
-echo "  This Mac:     http://127.0.0.1:${PORT}/login.html"
+echo "  This Mac:     https://127.0.0.1:${PORT}/login.html"
 if [ -n "$LAN_IP" ]; then
-  echo "  Your phone:   http://${LAN_IP}:${PORT}/login.html"
+  echo "  Your phone:   https://${LAN_IP}:${PORT}/login.html"
 else
-  echo "  Your phone:   http://YOUR_MAC_IP:${PORT}/login.html  (System Settings → Network)"
+  echo "  Your phone:   https://YOUR_MAC_IP:${PORT}/login.html  (System Settings → Network)"
 fi
 echo ""
+echo "  First visit: accept the certificate warning, then allow camera."
 echo "  Use ./start.command  (not bare start.command). Ctrl+C to stop."
 echo ""
 
-open "http://127.0.0.1:${PORT}/login.html" 2>/dev/null || true
+open "https://127.0.0.1:${PORT}/login.html" 2>/dev/null || true
 
-exec node server.js
+exec node server/server.js
