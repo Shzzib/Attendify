@@ -67,6 +67,40 @@
     const pop = el("cellPopover");
     pop.classList.add("hidden");
     pop.innerHTML = "";
+    pop.style.visibility = "";
+    pop.style.top = "";
+    pop.style.left = "";
+    pop.style.maxHeight = "";
+  }
+
+  /** Keep assign popover fully on-screen (flip above cell if needed). */
+  function positionCellPopover(pop, anchorRect) {
+    const margin = 8;
+    pop.classList.remove("hidden");
+    pop.style.visibility = "hidden";
+    pop.style.left = "0px";
+    pop.style.top = "0px";
+    pop.style.maxHeight = `${Math.max(120, window.innerHeight - margin * 2)}px`;
+
+    const popW = pop.offsetWidth;
+    const popH = pop.offsetHeight;
+
+    let top = anchorRect.bottom + margin;
+    if (top + popH > window.innerHeight - margin) {
+      const above = anchorRect.top - popH - margin;
+      top = above >= margin ? above : window.innerHeight - popH - margin;
+    }
+    top = Math.max(margin, Math.min(top, window.innerHeight - popH - margin));
+
+    let left = anchorRect.left;
+    if (left + popW > window.innerWidth - margin) {
+      left = window.innerWidth - popW - margin;
+    }
+    left = Math.max(margin, left);
+
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.visibility = "visible";
   }
 
   function statCardsHtml(items) {
@@ -86,7 +120,7 @@
         (t) =>
           `<div class="teacher-chip" draggable="true" data-teacher-id="${t.id}"><strong>${escapeHtml(t.name)}</strong><span>${escapeHtml(t.subject || "Teacher")}</span></div>`
       )
-      .join("")}</div><p class="notice">Drag a teacher onto a period cell, or click a cell to pick teacher and subject.</p>`;
+      .join("")}</div><p class="notice">Drag a teacher onto a period cell, or click a cell to assign teacher, subject, and period times (for demos).</p>`;
   }
 
   function renderEditableTimetable(classId, container) {
@@ -99,8 +133,13 @@
         const filled = !!slot;
         const t = slot ? getUserById(slot.teacherId) : null;
         const subj = slot ? slotDisplaySubject(slot) : "";
+        const ns = slot ? normalizeSlot(slot) : null;
+        const timeLine =
+          filled && ns && ns.startTime && ns.endTime
+            ? `<span class="timetable-cell-time">${escapeHtml(ns.startTime)}–${escapeHtml(ns.endTime)}</span>`
+            : "";
         const inner = filled
-          ? `<div class="timetable-cell-inner"><strong>${escapeHtml(t ? t.name : "—")}</strong><em>${escapeHtml(subj)}</em></div>`
+          ? `<div class="timetable-cell-inner"><strong>${escapeHtml(t ? t.name : "—")}</strong><em>${escapeHtml(subj)}</em>${timeLine}</div>`
           : `<span class="muted" style="color:var(--muted);font-size:11px;">+ assign</span>`;
         cells += `<td class="timetable-cell${filled ? " timetable-cell--filled" : ""}" data-class-id="${classId}" data-day="${day}" data-period="${period.index}" tabindex="0">${inner}</td>`;
       });
@@ -171,9 +210,9 @@
     });
   }
 
-  function assignCell(classId, day, period, teacherId, subject) {
+  function assignCell(classId, day, period, teacherId, subject, timeOverrides) {
     try {
-      assignSlotAtPeriod(classId, day, period, teacherId, subject);
+      assignSlotAtPeriod(classId, day, period, teacherId, subject, timeOverrides);
       refreshAll();
       if (drawerContext && drawerContext.type === "class" && drawerContext.id === classId) {
         openClassDetail(classId);
@@ -190,8 +229,20 @@
     const pop = el("cellPopover");
     const dayName = DAY_SHORT[day];
     const periodMeta = getPeriodByIndex(period);
+    const ns = slot ? normalizeSlot(slot) : null;
+    const startDefault = ns?.startTime || periodMeta?.start || "09:00";
+    const endDefault = ns?.endTime || periodMeta?.end || "09:45";
+    const periodHint = periodMeta
+      ? `Times apply to this class only. Default for P${periodMeta.index}: ${periodMeta.start}–${periodMeta.end}`
+      : "Set start/end for this class slot.";
     pop.innerHTML = `
       <strong>${dayName} · Period ${period}</strong>
+      <p class="notice cell-popover-period">${escapeHtml(periodHint)}</p>
+      <div class="cell-popover-time-row">
+        <label>Start<input id="popStart" type="time" value="${escapeHtml(startDefault)}"></label>
+        <label>End<input id="popEnd" type="time" value="${escapeHtml(endDefault)}"></label>
+      </div>
+      <button type="button" id="popResetTimes" class="secondary cell-popover-reset">Reset to period default</button>
       <label>Teacher<select id="popTeacher">${teachers
         .map(
           (t) =>
@@ -204,15 +255,27 @@
         <button type="button" id="popClear" class="secondary">Clear</button>
         <button type="button" id="popCancel" class="secondary">Cancel</button>
       </div>`;
-    pop.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 200)}px`;
-    pop.style.left = `${Math.min(rect.left, window.innerWidth - 260)}px`;
-    pop.classList.remove("hidden");
+    positionCellPopover(pop, rect);
     cellPopoverCtx = { classId, day, period, periodMeta };
+    if (periodMeta) {
+      el("popResetTimes").onclick = () => {
+        el("popStart").value = periodMeta.start;
+        el("popEnd").value = periodMeta.end;
+      };
+    } else {
+      el("popResetTimes").classList.add("hidden");
+    }
     el("popSave").onclick = () => {
       const tid = el("popTeacher").value;
       const subj = el("popSubject").value.trim();
+      const startTime = el("popStart").value;
+      const endTime = el("popEnd").value;
       if (!tid) return;
-      assignCell(classId, day, period, tid, subj || undefined);
+      if (!startTime || !endTime) {
+        alert("Start and end times are required");
+        return;
+      }
+      assignCell(classId, day, period, tid, subj || undefined, { startTime, endTime });
       hideCellPopover();
     };
     el("popClear").onclick = () => {
@@ -252,7 +315,7 @@
         e.stopPropagation();
         showCellPopover(
           cell,
-          Number(cell.dataset.classId),
+          cell.dataset.classId,
           Number(cell.dataset.day),
           Number(cell.dataset.period)
         );

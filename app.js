@@ -56,6 +56,7 @@ function normalizeSlot(slot) {
   return {
     ...slot,
     dayOfWeek: slot.dayOfWeek ?? null,
+    periodIndex: slot.periodIndex != null ? Number(slot.periodIndex) : null,
     startTime: slot.startTime ?? null,
     endTime: slot.endTime ?? null,
     subject: slot.subject ?? null,
@@ -72,14 +73,24 @@ function getPeriodByIndex(periodIndex) {
 }
 
 function findSlotForTimetableCell(classId, dayOfWeek, periodIndex) {
+  const pi = Number(periodIndex);
+  const day = Number(dayOfWeek);
+  const slots = getSlotsByClass(classId);
+  const anchored = slots.find((slot) => {
+    const s = normalizeSlot(slot);
+    return s.dayOfWeek === day && s.periodIndex === pi;
+  });
+  if (anchored) return anchored;
+
   const period = getPeriodByIndex(periodIndex);
   if (!period) return null;
   const ps = parseTimeToMinutes(period.start);
   const pe = parseTimeToMinutes(period.end);
   return (
-    getSlotsByClass(classId).find((slot) => {
+    slots.find((slot) => {
       const s = normalizeSlot(slot);
-      if (s.dayOfWeek !== dayOfWeek) return false;
+      if (s.dayOfWeek !== day) return false;
+      if (s.periodIndex != null) return false;
       if (s.startTime === period.start) return true;
       const sm = parseTimeToMinutes(s.startTime);
       return sm != null && ps != null && pe != null && sm >= ps && sm < pe;
@@ -982,7 +993,7 @@ function enrollClassRosterIntoSlot(db, slotId, classId) {
 }
 
 function createSlotForClass(classId, teacherId, opts = {}) {
-  const { dayOfWeek, startTime, endTime, subject } = opts;
+  const { dayOfWeek, startTime, endTime, subject, periodIndex } = opts;
   if (dayOfWeek == null || !startTime || !endTime) {
     throw new Error("Day and period times are required");
   }
@@ -997,6 +1008,7 @@ function createSlotForClass(classId, teacherId, opts = {}) {
     slot.teacherId = teacherId;
     if (subject !== undefined) slot.subject = subject || null;
     slot.endTime = endTime;
+    if (periodIndex != null) slot.periodIndex = Number(periodIndex);
     slot.label = formatSlotLabel(dayOfWeek, startTime, endTime);
   } else {
     slot = {
@@ -1004,6 +1016,7 @@ function createSlotForClass(classId, teacherId, opts = {}) {
       classId,
       teacherId,
       dayOfWeek,
+      periodIndex: periodIndex != null ? Number(periodIndex) : null,
       startTime,
       endTime,
       subject: subject || null,
@@ -1025,6 +1038,7 @@ function updateSlot(slotId, patch = {}) {
   if (patch.teacherId != null) slot.teacherId = patch.teacherId;
   if (patch.subject !== undefined) slot.subject = patch.subject || null;
   if (patch.dayOfWeek != null) slot.dayOfWeek = patch.dayOfWeek;
+  if (patch.periodIndex != null) slot.periodIndex = Number(patch.periodIndex);
   if (patch.startTime != null) slot.startTime = patch.startTime;
   if (patch.endTime != null) slot.endTime = patch.endTime;
   if (
@@ -1064,24 +1078,48 @@ function deleteSlot(slotId) {
 function clearSlotAtPeriod(classId, dayOfWeek, periodIndex) {
   const slot = findSlotForTimetableCell(classId, dayOfWeek, periodIndex);
   if (!slot) return null;
-  const period = getPeriodByIndex(periodIndex);
-  const exact = findExactSlotForSchedule(
-    classId,
-    dayOfWeek,
-    period ? period.start : slot.startTime
-  );
-  deleteSlot((exact || slot).id);
+  deleteSlot(slot.id);
   return true;
 }
 
-function assignSlotAtPeriod(classId, dayOfWeek, periodIndex, teacherId, subject) {
+function validateSlotTimes(startTime, endTime) {
+  if (!startTime || !endTime) {
+    throw new Error("Start and end times are required");
+  }
+  const ss = parseTimeToMinutes(startTime);
+  const se = parseTimeToMinutes(endTime);
+  if (ss == null || se == null) {
+    throw new Error("Invalid time format (use HH:MM)");
+  }
+  if (ss >= se) throw new Error("Start time must be before end time");
+}
+
+function assignSlotAtPeriod(
+  classId,
+  dayOfWeek,
+  periodIndex,
+  teacherId,
+  subject,
+  timeOverrides
+) {
   const period = getPeriodByIndex(periodIndex);
   if (!period) throw new Error("Invalid period");
+  const startTime = timeOverrides?.startTime ?? period.start;
+  const endTime = timeOverrides?.endTime ?? period.end;
+  validateSlotTimes(startTime, endTime);
+  const pi = Number(periodIndex);
+  const existing = findSlotForTimetableCell(classId, dayOfWeek, periodIndex);
+  if (existing) {
+    const patch = { teacherId, startTime, endTime, periodIndex: pi };
+    if (subject !== undefined) patch.subject = subject || null;
+    return updateSlot(existing.id, patch);
+  }
   return createSlotForClass(classId, teacherId, {
     dayOfWeek: Number(dayOfWeek),
-    startTime: period.start,
-    endTime: period.end,
+    startTime,
+    endTime,
     subject,
+    periodIndex: pi,
   });
 }
 

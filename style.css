@@ -1057,6 +1057,15 @@ table.timetable-grid {
   font-size: 11px;
 }
 
+.timetable-cell-time {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: 0.02em;
+}
+
 .timetable-cell--readonly {
   cursor: default;
 }
@@ -1069,11 +1078,31 @@ table.timetable-grid {
   background: var(--bg-subtle);
 }
 
+.cell-popover-period {
+  margin: var(--space-2) 0 0;
+  font-size: 11px;
+}
+
+.cell-popover-time-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.cell-popover-reset {
+  width: 100%;
+  margin-top: var(--space-2);
+  font-size: 11px;
+}
+
 .cell-popover {
   position: fixed;
   z-index: 300;
-  min-width: 220px;
+  min-width: 260px;
+  max-width: min(320px, calc(100vw - 16px));
   padding: var(--space-4);
+  overflow-y: auto;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
